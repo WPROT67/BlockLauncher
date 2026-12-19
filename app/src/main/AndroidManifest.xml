@@ -9,7 +9,7 @@
         android:supportsRtl="true"
         android:theme="@android:style/Theme.Material.NoActionBar">
         <service
-            android:name=".JvmProbeService"
+            android:name="com.blocklauncher.app.JvmProbeService"
             android:exported="false"
             android:process=":jvm_probe" />
         <activity
