@@ -39,13 +39,13 @@ class JvmProbeService : Service() {
             }
             val runtimeRoot = runtimePath?.takeIf { it.isNotBlank() }?.let(::File)
             val bootstrap = runtimeRoot?.let(::inspectBootstrapFiles).orEmpty()
-            val javaVersion =
-                "JLI_Launch временно приостановлен: предыдущая попытка завершилась аварийным состоянием процесса Android (process is bad). JVM не запускалась."
+            val javaVersion = runtimeRoot?.let(::probeJavaVersionChildProcess)
+                ?: "Запуск bin/java пропущен: каталог Runtime не передан."
             val response = Message.obtain(null, MSG_RESULT).apply {
                 data = Bundle().apply {
                     putString(
                         KEY_RESULT,
-                        "$processInfo\nОтдельный процесс • PID ${Process.myPid()}\n$diagnostic\n\nПодготовка Java bootstrap:\n$bootstrap\n\nНативный запуск Java через JLI:\n$javaVersion"
+                        "$processInfo\nОтдельный процесс • PID ${Process.myPid()}\n$diagnostic\n\nПодготовка Java bootstrap:\n$bootstrap\n\nИзолированный запуск Java через bin/java:\n$javaVersion"
                     )
                 }
             }
@@ -74,6 +74,67 @@ class JvmProbeService : Service() {
             version,
             outputFile.absolutePath
         )
+    }
+
+    /**
+     * Executes the runtime's own java launcher as a child process.
+     * A native crash in the launcher is therefore contained to that child,
+     * rather than taking down this diagnostic service or the UI process.
+     */
+    private fun probeJavaVersionChildProcess(root: File): String {
+        val launcher = File(root, "bin/java")
+        if (!launcher.isFile || !launcher.canExecute()) {
+            return "ОШИБКА • bin/java отсутствует или не имеет права на исполнение."
+        }
+
+        val outputFile = File(cacheDir, "java-version-${System.nanoTime()}.txt")
+        val libraryPath = listOf(
+            File(root, "lib/jli"),
+            File(root, "lib"),
+            File(root, "lib/server")
+        ).joinToString(":") { it.absolutePath }
+
+        return try {
+            val process = ProcessBuilder(launcher.absolutePath, "-version")
+                .directory(root)
+                .redirectErrorStream(true)
+                .redirectOutput(outputFile)
+                .apply {
+                    environment()["JAVA_HOME"] = root.absolutePath
+                    environment()["LD_LIBRARY_PATH"] = libraryPath
+                }
+                .start()
+
+            val finished = process.waitFor(15, java.util.concurrent.TimeUnit.SECONDS)
+            if (!finished) {
+                process.destroy()
+                if (!process.waitFor(1, java.util.concurrent.TimeUnit.SECONDS)) {
+                    process.destroyForcibly()
+                    process.waitFor(1, java.util.concurrent.TimeUnit.SECONDS)
+                }
+                "TIMEOUT • bin/java -version не завершилась за 15 секунд."
+            } else {
+                val output = runCatching { outputFile.readText(Charsets.UTF_8).trim() }
+                    .getOrDefault("")
+                val result = "Код завершения: ${process.exitValue()}."
+                when {
+                    process.exitValue() == 0 ->
+                        "УСПЕХ • Дочерний процесс bin/java -version завершился.
+$output
+$result"
+                    output.isNotBlank() ->
+                        "ОШИБКА • bin/java завершилась с ненулевым кодом.
+$output
+$result"
+                    else ->
+                        "ОШИБКА • bin/java завершилась с кодом ${process.exitValue()} без вывода."
+                }
+            }
+        } catch (error: Exception) {
+            "ОШИБКА • Не удалось запустить дочерний процесс bin/java: ${error.javaClass.simpleName}: ${error.message ?: "без подробностей"}"
+        } finally {
+            outputFile.delete()
+        }
     }
 
     private fun inspectBootstrapFiles(root: File): String {
