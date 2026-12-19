@@ -68,7 +68,12 @@ class JvmProbeService : Service() {
             .find(runCatching { release.readText(Charsets.UTF_8) }.getOrDefault(""))
             ?.groupValues?.get(1)
             ?: return "ОШИБКА • JAVA_VERSION не найдена в release metadata."
-        return NativeRuntimeBridge.launchJavaVersion(root.absolutePath, version)
+        val outputFile = File(cacheDir, "java-version-output.txt")
+        return NativeRuntimeBridge.launchJavaVersion(
+            root.absolutePath,
+            version,
+            outputFile.absolutePath
+        )
     }
 
     private fun inspectBootstrapFiles(root: File): String {
