@@ -9,7 +9,9 @@ import android.os.IBinder
 import android.os.Message
 import android.os.Messenger
 import android.os.Process
+import java.io.ByteArrayOutputStream
 import java.io.File
+import java.util.concurrent.TimeUnit
 
 /**
  * Runs native runtime diagnostics away from the UI process.
@@ -37,18 +39,94 @@ class JvmProbeService : Service() {
             } else {
                 NativeRuntimeBridge.probeJvm(runtimePath)
             }
-            val bootstrap = if (runtimePath.isNullOrBlank()) "" else inspectBootstrapFiles(File(runtimePath))
+            val runtimeRoot = runtimePath?.takeIf { it.isNotBlank() }?.let(::File)
+            val bootstrap = runtimeRoot?.let(::inspectBootstrapFiles).orEmpty()
+            val javaVersion = runtimeRoot?.let(::probeJavaVersion)
+                ?: "Проверка java -version пропущена: каталог Runtime не передан."
             val response = Message.obtain(null, MSG_RESULT).apply {
                 data = Bundle().apply {
                     putString(
                         KEY_RESULT,
-                        "$processInfo\nОтдельный процесс • PID ${Process.myPid()}\n$diagnostic\n\nПодготовка Java bootstrap:\n$bootstrap"
+                        "$processInfo\nОтдельный процесс • PID ${Process.myPid()}\n$diagnostic\n\nПодготовка Java bootstrap:\n$bootstrap\n\nЗапуск Java в дочернем процессе:\n$javaVersion"
                     )
                 }
             }
             runCatching { request.replyTo?.send(response) }
             true
         })
+    }
+
+    /**
+     * Executes only the runtime's own `java -version` command as a child process.
+     * This verifies executable startup without creating a JVM inside the Android app
+     * process and without starting Minecraft.
+     */
+    private fun probeJavaVersion(root: File): String {
+        val launcher = File(root, "bin/java")
+        if (!launcher.isFile || !launcher.canExecute()) {
+            return "ОШИБКА • bin/java отсутствует или не исполняемый; запуск пропущен."
+        }
+
+        val tempDirectory = File(cacheDir, "java-probe-tmp")
+        if (!tempDirectory.exists() && !tempDirectory.mkdirs()) {
+            return "ОШИБКА • Не удалось создать временный каталог для Java."
+        }
+
+        return try {
+            val processBuilder = ProcessBuilder(launcher.absolutePath, "-version")
+                .directory(root)
+                .redirectErrorStream(true)
+            processBuilder.environment().apply {
+                put("JAVA_HOME", root.absolutePath)
+                put("HOME", filesDir.absolutePath)
+                put("TMPDIR", tempDirectory.absolutePath)
+                put("PATH", "${File(root, "bin").absolutePath}:/system/bin:/system/xbin")
+                val runtimeLibraryPath = listOf(
+                    File(root, "lib").absolutePath,
+                    File(root, "lib/server").absolutePath
+                ).joinToString(":")
+                val existing = get("LD_LIBRARY_PATH")
+                put("LD_LIBRARY_PATH", listOfNotNull(runtimeLibraryPath, existing).joinToString(":"))
+            }
+
+            val process = processBuilder.start()
+            val output = ByteArrayOutputStream()
+            val reader = Thread {
+                process.inputStream.use { input ->
+                    val buffer = ByteArray(1024)
+                    while (true) {
+                        val count = input.read(buffer)
+                        if (count < 0) break
+                        synchronized(output) {
+                            val remaining = 16 * 1024 - output.size()
+                            if (remaining > 0) output.write(buffer, 0, minOf(count, remaining))
+                        }
+                    }
+                }
+            }.apply {
+                name = "BlockLauncher-Java-Version-Output"
+                isDaemon = true
+                start()
+            }
+
+            val finished = process.waitFor(15, TimeUnit.SECONDS)
+            if (!finished) {
+                process.destroyForcibly()
+                process.waitFor(2, TimeUnit.SECONDS)
+            }
+            reader.join(2_000)
+
+            val text = synchronized(output) {
+                output.toString(Charsets.UTF_8.name()).trim()
+            }
+            when {
+                !finished -> "ОШИБКА • java -version превысила лимит 15 секунд; процесс остановлен.\n$text"
+                process.exitValue() == 0 -> "УСПЕХ • bin/java запущен, код выхода 0.\n$text"
+                else -> "ОШИБКА • java -version завершилась с кодом ${process.exitValue()}.\n$text"
+            }
+        } catch (error: Exception) {
+            "ОШИБКА • Не удалось запустить bin/java: ${error.message ?: error.javaClass.simpleName}"
+        }
     }
 
     private fun inspectBootstrapFiles(root: File): String {
