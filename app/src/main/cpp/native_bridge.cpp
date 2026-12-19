@@ -309,16 +309,31 @@ Java_com_blocklauncher_app_NativeRuntimeBridge_nativeProbeJvm(
         }
     }
 
-    dlerror();
-    void* create_vm = dlsym(handles[1], "JNI_CreateJavaVM");
-    const char* symbol_error = dlerror();
-    const bool found = create_vm != nullptr && symbol_error == nullptr;
+    auto has_symbol = [](void* handle, const char* name) -> bool {
+        if (handle == nullptr) return false;
+        dlerror();
+        void* symbol = dlsym(handle, name);
+        const char* error = dlerror();
+        return symbol != nullptr && error == nullptr;
+    };
+
+    const bool jli_launch = has_symbol(handles[0], "JLI_Launch");
+    const bool create_vm = has_symbol(handles[1], "JNI_CreateJavaVM");
+    const bool default_args = has_symbol(handles[1], "JNI_GetDefaultJavaVMInitArgs");
+    const bool created_vms = has_symbol(handles[1], "JNI_GetCreatedJavaVMs");
     close_handles();
 
-    if (!found) {
-        return env->NewStringUTF("Основные библиотеки Runtime загрузились, но JNI_CreateJavaVM не найден.");
+    if (!jli_launch || !create_vm || !default_args || !created_vms) {
+        std::string missing = "Не найдены точки входа:";
+        if (!jli_launch) missing += " JLI_Launch";
+        if (!create_vm) missing += " JNI_CreateJavaVM";
+        if (!default_args) missing += " JNI_GetDefaultJavaVMInitArgs";
+        if (!created_vms) missing += " JNI_GetCreatedJavaVMs";
+        return env->NewStringUTF(missing.c_str());
     }
     return env->NewStringUTF(
             "УСПЕХ: загружены libjli.so, libjvm.so, libverify.so, libjava.so, libnet.so и libnio.so; "
-            "JNI_CreateJavaVM найден. Функция не вызывалась, JVM и Minecraft не запускались.");
+            "найдены JLI_Launch и все три JNI Invocation API функции "
+            "(JNI_CreateJavaVM, JNI_GetDefaultJavaVMInitArgs, JNI_GetCreatedJavaVMs). "
+            "Библиотеки закрыты; JLI_Launch не вызывалась, JVM и Minecraft не запускались.");
 }
