@@ -258,23 +258,27 @@ object AndroidRuntimeManager {
                 val entry = tar.nextTarEntry ?: break
                 entries++
                 check(entries <= MAX_ARCHIVE_ENTRIES) { "В архиве слишком много файлов." }
-                val output = File(destination, entry.name)
-                val canonical = output.canonicalFile.toPath()
-                check(canonical == root || canonical.startsWith(root)) {
-                    "Обнаружен небезопасный путь в архиве."
+                val entryPath = root.resolve(entry.name).normalize()
+                check(entryPath == root || entryPath.startsWith(root)) {
+                    "Обнаружен небезопасный путь в архиве: ${entry.name}"
                 }
+                val output = entryPath.toFile()
                 when {
                     entry.isDirectory -> check(output.mkdirs() || output.isDirectory) {
                         "Не удалось создать каталог Runtime."
                     }
                     entry.isSymbolicLink -> {
                         val linkName = entry.linkName
-                        check(!Paths.get(linkName).isAbsolute) { "Абсолютная символическая ссылка запрещена." }
-                        val target = output.parentFile.toPath().resolve(linkName).normalize()
-                        check(target.startsWith(root)) { "Символическая ссылка выходит за каталог Runtime." }
+                        val linkPath = Paths.get(linkName)
+                        check(!linkPath.isAbsolute) { "Абсолютная символическая ссылка запрещена: ${entry.name}" }
+                        val linkParent = entryPath.parent ?: root
+                        val target = linkParent.resolve(linkPath).normalize()
+                        check(target.startsWith(root)) {
+                            "Символическая ссылка '${entry.name}' -> '${entry.linkName}' выходит за каталог Runtime (цель: ${root.relativize(target)})."
+                        }
                         output.parentFile?.mkdirs()
-                        if (Files.exists(output.toPath())) output.delete()
-                        Files.createSymbolicLink(output.toPath(), Paths.get(linkName))
+                        if (Files.exists(output.toPath(), java.nio.file.LinkOption.NOFOLLOW_LINKS)) output.delete()
+                        Files.createSymbolicLink(output.toPath(), linkPath)
                     }
                     else -> {
                         check(!entry.isLink && entry.isFile) { "Неподдерживаемая запись в архиве Runtime." }
