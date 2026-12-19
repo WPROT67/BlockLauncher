@@ -1,7 +1,14 @@
 package com.blocklauncher.app
 
 import android.content.Context
+import android.content.ComponentName
+import android.content.Intent
+import android.content.ServiceConnection
 import android.os.Bundle
+import android.os.Handler
+import android.os.Looper
+import android.os.Message
+import android.os.Messenger
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.compose.foundation.layout.Arrangement
@@ -104,6 +111,8 @@ private fun BlockLauncherScreen() {
     var jliProbeResult by remember { mutableStateOf<String?>(null) }
     var jvmProbeRunning by remember { mutableStateOf(false) }
     var jvmProbeResult by remember { mutableStateOf<String?>(null) }
+    var isolatedProbeRunning by remember { mutableStateOf(false) }
+    var isolatedProbeResult by remember { mutableStateOf<String?>(null) }
     val scope = rememberCoroutineScope()
 
     fun saveVersions() {
@@ -416,8 +425,63 @@ private fun BlockLauncherScreen() {
                                     jvmProbeResult?.let {
                                         Text(it, color = if (it.startsWith("УСПЕХ")) Color(0xFF9FE0A5) else Color(0xFFFFC078), fontSize = 11.sp)
                                     }
+                                    Button(
+                                        onClick = {
+                                            val runtimePath = runtimeDiagnostic!!.runtimeDirectory.canonicalPath
+                                            isolatedProbeRunning = true
+                                            isolatedProbeResult = null
+                                            lateinit var connection: ServiceConnection
+                                            val reply = Messenger(Handler(Looper.getMainLooper()) { response ->
+                                                isolatedProbeResult = response.data.getString(JvmProbeService.KEY_RESULT)
+                                                    ?: "Отдельный процесс не вернул результат."
+                                                isolatedProbeRunning = false
+                                                runCatching { context.unbindService(connection) }
+                                                true
+                                            })
+                                            connection = object : ServiceConnection {
+                                                override fun onServiceConnected(name: ComponentName?, binder: android.os.IBinder?) {
+                                                    runCatching {
+                                                        val request = Message.obtain(null, JvmProbeService.MSG_PROBE).apply {
+                                                            data = Bundle().apply {
+                                                                putString(JvmProbeService.KEY_RUNTIME_PATH, runtimePath)
+                                                            }
+                                                            replyTo = reply
+                                                        }
+                                                        Messenger(binder).send(request)
+                                                    }.onFailure { error ->
+                                                        isolatedProbeResult = "Не удалось отправить запрос JVM-процессу: ${error.message}"
+                                                        isolatedProbeRunning = false
+                                                        runCatching { context.unbindService(this) }
+                                                    }
+                                                }
+
+                                                override fun onServiceDisconnected(name: ComponentName?) {
+                                                    isolatedProbeResult = "Отдельный процесс диагностики отключился."
+                                                    isolatedProbeRunning = false
+                                                }
+                                            }
+                                            val bound = runCatching {
+                                                context.bindService(
+                                                    Intent(context, JvmProbeService::class.java),
+                                                    connection,
+                                                    Context.BIND_AUTO_CREATE
+                                                )
+                                            }.getOrDefault(false)
+                                            if (!bound) {
+                                                isolatedProbeRunning = false
+                                                isolatedProbeResult = "Android не смог подключить отдельный процесс диагностики."
+                                            }
+                                        },
+                                        enabled = !isolatedProbeRunning && runtimeDiagnostic?.installed == true,
+                                        colors = ButtonDefaults.buttonColors(containerColor = Color(0xFF34463A))
+                                    ) {
+                                        Text(if (isolatedProbeRunning) "Проверка в отдельном процессе..." else "Проверить в отдельном процессе")
+                                    }
+                                    isolatedProbeResult?.let {
+                                        Text(it, color = if (it.contains("УСПЕХ")) Color(0xFF9FE0A5) else Color(0xFFFFC078), fontSize = 11.sp)
+                                    }
                                     Text(
-                                        "Тест реально вызывает dlopen/dlsym, но не вызывает JLI_Launch и не запускает JVM.",
+                                        "Изолированный процесс проверяет загрузку библиотек отдельно от интерфейса. JVM пока не создаётся.",
                                         color = Color(0xFFB7C9BA), fontSize = 11.sp
                                     )
                                 }
