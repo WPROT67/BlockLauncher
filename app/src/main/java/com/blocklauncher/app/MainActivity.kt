@@ -359,6 +359,12 @@ private fun BlockLauncherScreen() {
                                 Text("Нативный слой Android (JNI)", color = Color.White, fontSize = 17.sp, fontWeight = FontWeight.SemiBold)
                                 Text(NativeRuntimeBridge.diagnostics(), color = Color(0xFF9FE0A5), fontSize = 12.sp)
                                 Text("Это проверка JNI-модуля самого лаунчера. Она ещё не запускает libjvm.so и не означает, что Minecraft уже может стартовать.", color = Color(0xFFB7C9BA), fontSize = 11.sp)
+                                if (runtimeDiagnostic?.installed == true) {
+                                    Text(
+                                        NativeRuntimeBridge.runtimeFilesDiagnostics(runtimeDiagnostic!!.runtimeDirectory.canonicalPath),
+                                        color = Color(0xFFB7C9BA), fontSize = 11.sp
+                                    )
+                                }
                                 Text("Java Runtime для Android", color = Color.White, fontSize = 17.sp, fontWeight = FontWeight.SemiBold)
                                 Text(
                                     "Архитектура устройства: ${AndroidRuntimeManager.supportedAbi() ?: "неизвестна"}",
