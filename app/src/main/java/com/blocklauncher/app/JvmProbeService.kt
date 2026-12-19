@@ -45,7 +45,7 @@ class JvmProbeService : Service() {
                 data = Bundle().apply {
                     putString(
                         KEY_RESULT,
-                        "$processInfo\nОтдельный процесс • PID ${Process.myPid()}\n$diagnostic\n\nПодготовка Java bootstrap:\n$bootstrap\n\nЗапуск Java в дочернем процессе:\n$javaVersion"
+                        "$processInfo\nОтдельный процесс • PID ${Process.myPid()}\n$diagnostic\n\nПодготовка Java bootstrap:\n$bootstrap\n\nНативный запуск Java через JLI:\n$javaVersion"
                     )
                 }
             }
