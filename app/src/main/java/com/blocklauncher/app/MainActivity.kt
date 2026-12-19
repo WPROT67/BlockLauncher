@@ -503,6 +503,16 @@ private fun BlockLauncherScreen() {
                                     color = Color(0xFFB7C9BA),
                                     fontSize = 12.sp
                                 )
+                                catalogError?.let { errorText ->
+                                    Text(
+                                        "Ошибка Runtime: $errorText",
+                                        color = Color(0xFFFF9A8B),
+                                        fontSize = 12.sp
+                                    )
+                                }
+                                if (statusMessage != "Готов к настройке") {
+                                    Text(statusMessage, color = Color(0xFFB7C9BA), fontSize = 12.sp)
+                                }
                                 Button(
                                     onClick = {
                                         scope.launch {
@@ -535,6 +545,7 @@ private fun BlockLauncherScreen() {
                                             scope.launch {
                                                 runtimeDownloading = true
                                                 runtimeDownloadProgress = 0f
+                                                catalogError = null
                                                 try {
                                                     val installed = AndroidRuntimeManager.install(context, requiredJava) { progress ->
                                                         withContext(Dispatchers.Main) {
@@ -543,6 +554,7 @@ private fun BlockLauncherScreen() {
                                                         }
                                                     }
                                                     runtimeDiagnostic = installed
+                                                    catalogError = null
                                                     statusMessage = installed.details
                                                 } catch (error: Exception) {
                                                     statusMessage = error.message ?: "Не удалось установить Java Runtime"
