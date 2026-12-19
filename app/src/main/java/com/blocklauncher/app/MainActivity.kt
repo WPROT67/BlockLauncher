@@ -1,5 +1,6 @@
 package com.blocklauncher.app
 
+import android.content.Context
 import android.os.Bundle
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
@@ -11,14 +12,26 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.Delete
+import androidx.compose.material.icons.filled.Home
+import androidx.compose.material.icons.filled.PlayArrow
+import androidx.compose.material.icons.filled.Settings
+import androidx.compose.material.icons.filled.Add
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.Slider
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -31,6 +44,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -38,6 +52,7 @@ import androidx.compose.ui.unit.sp
 private val Background = Color(0xFF111A16)
 private val Panel = Color(0xFF233D2B)
 private val Accent = Color(0xFF438C4C)
+private const val PREFS = "block_launcher_settings"
 
 class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -52,12 +67,31 @@ class MainActivity : ComponentActivity() {
 
 @Composable
 private fun BlockLauncherScreen() {
+    val context = LocalContext.current
+    val prefs = remember { context.getSharedPreferences(PREFS, Context.MODE_PRIVATE) }
+    val defaultVersions = listOf("1.21.4", "1.21.1", "1.20.1", "1.19.4", "1.16.5")
     val versions = remember {
-        mutableStateListOf("1.21.4", "1.21.1", "1.20.1", "1.19.4", "1.16.5")
+        mutableStateListOf<String>().apply {
+            val saved = prefs.getString("versions", null)
+            addAll(if (saved.isNullOrBlank()) defaultVersions else saved.split("|").filter { it.isNotBlank() })
+            if (isEmpty()) addAll(defaultVersions)
+        }
     }
-    var selectedVersion by remember { mutableStateOf("1.20.1") }
+    var selectedVersion by remember {
+        mutableStateOf(prefs.getString("selected_version", "1.20.1") ?: "1.20.1")
+    }
+    var ramGb by remember { mutableStateOf(prefs.getInt("ram_gb", 3).toFloat()) }
+    var currentPage by remember { mutableStateOf("home") }
     var showAddVersion by remember { mutableStateOf(false) }
     var newVersion by remember { mutableStateOf("") }
+    var statusMessage by remember { mutableStateOf("Готов к настройке") }
+
+    fun saveVersions() {
+        prefs.edit()
+            .putString("versions", versions.joinToString("|"))
+            .putString("selected_version", selectedVersion)
+            .apply()
+    }
 
     if (showAddVersion) {
         AlertDialog(
@@ -73,145 +107,172 @@ private fun BlockLauncherScreen() {
                 )
             },
             confirmButton = {
-                TextButton(
-                    onClick = {
-                        val version = newVersion.trim()
-                        if (version.isNotEmpty() && version !in versions) {
-                            versions.add(version)
-                            selectedVersion = version
-                        }
-                        newVersion = ""
-                        showAddVersion = false
+                TextButton(onClick = {
+                    val value = newVersion.trim()
+                    if (value.matches(Regex("\\d+\\.\\d+(\\.\\d+)?")) && value !in versions) {
+                        versions.add(0, value)
+                        selectedVersion = value
+                        saveVersions()
+                        statusMessage = "Версия $value добавлена в список"
+                    } else {
+                        statusMessage = "Проверь номер версии или выбери уже добавленную"
                     }
-                ) {
-                    Text("Добавить")
-                }
+                    newVersion = ""
+                    showAddVersion = false
+                }) { Text("Добавить") }
             },
             dismissButton = {
-                TextButton(onClick = { showAddVersion = false }) {
-                    Text("Отмена")
-                }
+                TextButton(onClick = { showAddVersion = false }) { Text("Отмена") }
             }
         )
     }
 
-    Surface(
-        modifier = Modifier.fillMaxSize(),
-        color = Background
-    ) {
+    Surface(modifier = Modifier.fillMaxSize(), color = Background) {
         Column(
-            modifier = Modifier
-                .fillMaxSize()
-                .padding(24.dp),
-            verticalArrangement = Arrangement.spacedBy(20.dp)
+            modifier = Modifier.fillMaxSize().padding(horizontal = 20.dp, vertical = 18.dp)
         ) {
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-                Text("🟩", fontSize = 32.sp)
-                Column(modifier = Modifier.padding(start = 12.dp)) {
-                    Text(
-                        text = "BlockLauncher",
-                        color = Color.White,
-                        fontSize = 24.sp,
-                        fontWeight = FontWeight.Bold
-                    )
-                    Text(
-                        text = "MINECRAFT JAVA LAUNCHER",
-                        color = Color(0xFFB7C9BA),
-                        fontSize = 10.sp
-                    )
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Text("🟩", fontSize = 30.sp)
+                Column(modifier = Modifier.padding(start = 10.dp)) {
+                    Text("BlockLauncher", color = Color.White, fontSize = 23.sp, fontWeight = FontWeight.Bold)
+                    Text("MINECRAFT JAVA LAUNCHER", color = Color(0xFFB7C9BA), fontSize = 10.sp)
                 }
             }
 
-            Spacer(modifier = Modifier.height(12.dp))
-
-            Text(
-                text = "Привет, игрок!",
-                color = Color.White,
-                fontSize = 29.sp,
-                fontWeight = FontWeight.Bold
-            )
-            Text(
-                text = "Твоя игра начинается здесь.",
-                color = Color(0xFFB7C9BA),
-                fontSize = 15.sp
-            )
-
-            Card(
-                modifier = Modifier.fillMaxWidth(),
-                shape = RoundedCornerShape(18.dp),
-                colors = CardDefaults.cardColors(containerColor = Panel)
+            Column(
+                modifier = Modifier.weight(1f).fillMaxWidth().padding(top = 18.dp).verticalScroll(rememberScrollState()),
+                verticalArrangement = Arrangement.spacedBy(14.dp)
             ) {
-                Column(modifier = Modifier.padding(18.dp)) {
-                    Text(
-                        text = "ВЫБРАННАЯ ВЕРСИЯ",
-                        color = Color(0xFFB7C9BA),
-                        fontSize = 12.sp
-                    )
-                    Spacer(modifier = Modifier.height(8.dp))
-                    Text(
-                        text = "Minecraft $selectedVersion",
-                        color = Color.White,
-                        fontSize = 20.sp,
-                        fontWeight = FontWeight.SemiBold
-                    )
-                    Spacer(modifier = Modifier.height(12.dp))
-                    Row(
-                        horizontalArrangement = Arrangement.spacedBy(8.dp),
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
-                        versions.forEach { version ->
-                            Button(
-                                onClick = { selectedVersion = version },
-                                colors = ButtonDefaults.buttonColors(
-                                    containerColor = if (selectedVersion == version) Accent else Color(0xFF34463A)
-                                )
+                when (currentPage) {
+                    "versions" -> {
+                        Text("Версии игры", color = Color.White, fontSize = 27.sp, fontWeight = FontWeight.Bold)
+                        Text("Управляй списком версий и выбери профиль для будущего запуска.", color = Color(0xFFB7C9BA))
+                        Button(
+                            onClick = { showAddVersion = true },
+                            colors = ButtonDefaults.buttonColors(containerColor = Accent)
+                        ) {
+                            Icon(Icons.Default.Add, contentDescription = null)
+                            Spacer(Modifier.width(6.dp))
+                            Text("Добавить версию")
+                        }
+                        versions.toList().forEach { version ->
+                            Card(
+                                colors = CardDefaults.cardColors(containerColor = Panel),
+                                shape = RoundedCornerShape(14.dp),
+                                modifier = Modifier.fillMaxWidth()
                             ) {
-                                Text(version, fontSize = 11.sp)
+                                Row(
+                                    modifier = Modifier.fillMaxWidth().padding(horizontal = 14.dp, vertical = 8.dp),
+                                    verticalAlignment = Alignment.CenterVertically
+                                ) {
+                                    Column(modifier = Modifier.weight(1f)) {
+                                        Text("Minecraft $version", color = Color.White, fontWeight = FontWeight.SemiBold)
+                                        Text(if (selectedVersion == version) "Выбрана" else "Доступна в списке", color = Color(0xFFB7C9BA), fontSize = 12.sp)
+                                    }
+                                    TextButton(onClick = {
+                                        selectedVersion = version
+                                        saveVersions()
+                                    }) { Text("Выбрать", color = Color.White) }
+                                    IconButton(onClick = {
+                                        if (versions.size > 1) {
+                                            versions.remove(version)
+                                            if (selectedVersion == version) selectedVersion = versions.first()
+                                            saveVersions()
+                                        } else {
+                                            statusMessage = "Нельзя удалить последнюю версию из списка"
+                                        }
+                                    }) {
+                                        Icon(Icons.Default.Delete, contentDescription = "Удалить версию", tint = Color(0xFFFF9A8B))
+                                    }
+                                }
+                            }
+                        }
+                    }
+                    "settings" -> {
+                        Text("Настройки", color = Color.White, fontSize = 27.sp, fontWeight = FontWeight.Bold)
+                        Card(colors = CardDefaults.cardColors(containerColor = Panel), shape = RoundedCornerShape(16.dp)) {
+                            Column(Modifier.fillMaxWidth().padding(18.dp)) {
+                                Text("Память Java (RAM)", color = Color.White, fontSize = 17.sp, fontWeight = FontWeight.SemiBold)
+                                Text("Выделено: ${ramGb.toInt()} ГБ", color = Color(0xFFB7C9BA))
+                                Slider(
+                                    value = ramGb,
+                                    onValueChange = { ramGb = it },
+                                    onValueChangeFinished = { prefs.edit().putInt("ram_gb", ramGb.toInt()).apply() },
+                                    valueRange = 1f..8f,
+                                    steps = 6
+                                )
+                                Text("Рекомендация: не выделяй всю оперативную память Android — системе тоже нужен запас.", color = Color(0xFFB7C9BA), fontSize = 12.sp)
+                            }
+                        }
+                        Card(colors = CardDefaults.cardColors(containerColor = Panel), shape = RoundedCornerShape(16.dp)) {
+                            Column(Modifier.fillMaxWidth().padding(18.dp)) {
+                                Text("Текущая конфигурация", color = Color.White, fontWeight = FontWeight.SemiBold)
+                                Text("Версия: $selectedVersion", color = Color(0xFFB7C9BA))
+                                Text("Память: ${ramGb.toInt()} ГБ", color = Color(0xFFB7C9BA))
+                            }
+                        }
+                    }
+                    else -> {
+                        Text("Привет, игрок!", color = Color.White, fontSize = 29.sp, fontWeight = FontWeight.Bold)
+                        Text("Твоя игра начинается здесь.", color = Color(0xFFB7C9BA), fontSize = 15.sp)
+                        Card(
+                            modifier = Modifier.fillMaxWidth(),
+                            shape = RoundedCornerShape(18.dp),
+                            colors = CardDefaults.cardColors(containerColor = Panel)
+                        ) {
+                            Column(Modifier.padding(18.dp)) {
+                                Text("ВЫБРАННАЯ ВЕРСИЯ", color = Color(0xFFB7C9BA), fontSize = 12.sp)
+                                Spacer(Modifier.height(8.dp))
+                                Text("Minecraft $selectedVersion", color = Color.White, fontSize = 21.sp, fontWeight = FontWeight.SemiBold)
+                                Spacer(Modifier.height(8.dp))
+                                Text("Память Java: ${ramGb.toInt()} ГБ", color = Color(0xFFB7C9BA), fontSize = 13.sp)
+                                Button(
+                                    onClick = { currentPage = "versions" },
+                                    colors = ButtonDefaults.buttonColors(containerColor = Color(0xFF34463A))
+                                ) { Text("Управление версиями") }
                             }
                         }
                         Button(
-                            onClick = { showAddVersion = true },
-                            colors = ButtonDefaults.buttonColors(containerColor = Accent),
-                            shape = RoundedCornerShape(12.dp)
+                            onClick = {
+                                statusMessage = "Игровой движок ещё не подключён. Версия $selectedVersion сохранена, но запуск игры пока недоступен."
+                            },
+                            modifier = Modifier.fillMaxWidth().height(58.dp),
+                            shape = RoundedCornerShape(16.dp),
+                            colors = ButtonDefaults.buttonColors(containerColor = Accent)
                         ) {
-                            Text("+", fontSize = 22.sp, fontWeight = FontWeight.Bold)
+                            Icon(Icons.Default.PlayArrow, contentDescription = null)
+                            Spacer(Modifier.width(8.dp))
+                            Text("ИГРАТЬ", fontSize = 19.sp, fontWeight = FontWeight.Bold)
                         }
+                        Card(colors = CardDefaults.cardColors(containerColor = Color(0xFF26332B))) {
+                            Text(statusMessage, modifier = Modifier.padding(14.dp), color = Color(0xFFD4E4D6), fontSize = 13.sp)
+                        }
+                        Text("Что уже работает", color = Color.White, fontWeight = FontWeight.Bold, fontSize = 17.sp)
+                        Text("• Локальный список версий\n• Добавление и удаление записей версий\n• Сохранение выбранной версии\n• Сохранение настройки RAM", color = Color(0xFFB7C9BA), lineHeight = 22.sp)
+                        Text("Что ещё предстоит подключить", color = Color.White, fontWeight = FontWeight.Bold, fontSize = 17.sp)
+                        Text("Загрузка файлов Minecraft, вход Microsoft, Java Runtime и графический запуск игры.", color = Color(0xFFB7C9BA))
                     }
                 }
             }
 
-            Button(
-                onClick = { /* Game runtime will be integrated in a later milestone. */ },
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .height(60.dp),
-                shape = RoundedCornerShape(16.dp),
-                colors = ButtonDefaults.buttonColors(containerColor = Accent)
+            Row(
+                modifier = Modifier.fillMaxWidth().padding(top = 10.dp),
+                horizontalArrangement = Arrangement.SpaceEvenly,
+                verticalAlignment = Alignment.CenterVertically
             ) {
-                Text(
-                    text = "ИГРАТЬ",
-                    fontSize = 20.sp,
-                    fontWeight = FontWeight.Bold
-                )
+                TextButton(onClick = { currentPage = "home" }) {
+                    Icon(Icons.Default.Home, contentDescription = null, tint = if (currentPage == "home") Color.White else Color(0xFF8DA494))
+                    Text("Главная", color = if (currentPage == "home") Color.White else Color(0xFF8DA494))
+                }
+                TextButton(onClick = { currentPage = "versions" }) {
+                    Text("Версии", color = if (currentPage == "versions") Color.White else Color(0xFF8DA494))
+                }
+                TextButton(onClick = { currentPage = "settings" }) {
+                    Icon(Icons.Default.Settings, contentDescription = null, tint = if (currentPage == "settings") Color.White else Color(0xFF8DA494))
+                    Text("Настройки", color = if (currentPage == "settings") Color.White else Color(0xFF8DA494))
+                }
             }
-
-            Spacer(modifier = Modifier.weight(1f))
-
-            Text(
-                text = "Главная     •     Версии     •     Настройки",
-                modifier = Modifier.align(Alignment.CenterHorizontally),
-                color = Color(0xFFB7C9BA),
-                fontSize = 13.sp
-            )
-            Text(
-                text = "BlockLauncher 0.1.0 • Первый прототип",
-                modifier = Modifier.align(Alignment.CenterHorizontally),
-                color = Color(0xFF718477),
-                fontSize = 11.sp
-            )
+            Text("BlockLauncher 0.2.0 • Android", modifier = Modifier.align(Alignment.CenterHorizontally), color = Color(0xFF718477), fontSize = 10.sp)
         }
     }
 }
