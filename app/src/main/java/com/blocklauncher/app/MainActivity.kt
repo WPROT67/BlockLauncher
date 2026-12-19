@@ -36,6 +36,7 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateListOf
 import androidx.compose.runtime.mutableStateOf
@@ -48,6 +49,9 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 
 private val Background = Color(0xFF111A16)
 private val Panel = Color(0xFF233D2B)
@@ -85,6 +89,12 @@ private fun BlockLauncherScreen() {
     var showAddVersion by remember { mutableStateOf(false) }
     var newVersion by remember { mutableStateOf("") }
     var statusMessage by remember { mutableStateOf("Готов к настройке") }
+    val remoteVersions = remember { mutableStateListOf<MinecraftVersion>() }
+    var catalogLoading by remember { mutableStateOf(false) }
+    var downloading by remember { mutableStateOf(false) }
+    var downloadProgress by remember { mutableStateOf(0f) }
+    var catalogError by remember { mutableStateOf<String?>(null) }
+    val scope = rememberCoroutineScope()
 
     fun saveVersions() {
         prefs.edit()
@@ -148,12 +158,103 @@ private fun BlockLauncherScreen() {
                         Text("Версии игры", color = Color.White, fontSize = 27.sp, fontWeight = FontWeight.Bold)
                         Text("Управляй списком версий и выбери профиль для будущего запуска.", color = Color(0xFFB7C9BA))
                         Button(
-                            onClick = { showAddVersion = true },
+                            onClick = {
+                                scope.launch {
+                                    catalogLoading = true
+                                    catalogError = null
+                                    try {
+                                        val result = withContext(Dispatchers.IO) {
+                                            MinecraftRepository.fetchVersions()
+                                        }
+                                        remoteVersions.clear()
+                                        remoteVersions.addAll(result)
+                                        statusMessage = "Получено ${result.size} официальных версий"
+                                    } catch (error: Exception) {
+                                        catalogError = error.message ?: "Не удалось получить каталог Mojang"
+                                    } finally {
+                                        catalogLoading = false
+                                    }
+                                }
+                            },
+                            enabled = !catalogLoading,
                             colors = ButtonDefaults.buttonColors(containerColor = Accent)
+                        ) {
+                            Text(if (catalogLoading) "Загрузка каталога..." else "Обновить каталог Mojang")
+                        }
+                        catalogError?.let {
+                            Text("Ошибка: $it", color = Color(0xFFFF9A8B), fontSize = 12.sp)
+                        }
+                        if (remoteVersions.isNotEmpty()) {
+                            Text("Официальные версии Minecraft", color = Color.White, fontWeight = FontWeight.Bold)
+                            remoteVersions.take(40).forEach { remote ->
+                                Card(colors = CardDefaults.cardColors(containerColor = Panel), shape = RoundedCornerShape(12.dp)) {
+                                    Row(
+                                        modifier = Modifier.fillMaxWidth().padding(12.dp),
+                                        verticalAlignment = Alignment.CenterVertically
+                                    ) {
+                                        Column(Modifier.weight(1f)) {
+                                            Text(remote.id, color = Color.White, fontWeight = FontWeight.SemiBold)
+                                            Text(if (remote.type == "release") "Release" else "Snapshot", color = Color(0xFFB7C9BA), fontSize = 11.sp)
+                                        }
+                                        TextButton(onClick = {
+                                            selectedVersion = remote.id
+                                            if (remote.id !in versions) versions.add(0, remote.id)
+                                            saveVersions()
+                                        }) { Text("Выбрать", color = Color.White) }
+                                    }
+                                }
+                            }
+                            Button(
+                                onClick = {
+                                    val selected = remoteVersions.firstOrNull { it.id == selectedVersion }
+                                    if (selected == null) {
+                                        catalogError = "Сначала выбери версию из официального каталога"
+                                    } else {
+                                        scope.launch {
+                                            downloading = true
+                                            downloadProgress = 0f
+                                            catalogError = null
+                                            try {
+                                                val client = withContext(Dispatchers.IO) {
+                                                    MinecraftRepository.fetchClientDownload(selected)
+                                                }
+                                                val file = MinecraftRepository.downloadClient(context, selected, client) { received, total ->
+                                                    downloadProgress = if (total > 0) received.toFloat() / total else 0f
+                                                }
+                                                statusMessage = "Клиент ${selected.id} скачан и проверен: ${file.name}. Java ${client.javaMajorVersion}."
+                                            } catch (error: Exception) {
+                                                catalogError = error.message ?: "Ошибка загрузки клиента"
+                                            } finally {
+                                                downloading = false
+                                            }
+                                        }
+                                    }
+                                },
+                                enabled = !downloading,
+                                colors = ButtonDefaults.buttonColors(containerColor = Accent)
+                            ) {
+                                Text(if (downloading) "Загружаю клиент..." else "Скачать клиент выбранной версии")
+                            }
+                            if (downloading) {
+                                androidx.compose.material3.LinearProgressIndicator(
+                                    progress = { downloadProgress },
+                                    modifier = Modifier.fillMaxWidth(),
+                                    color = Accent
+                                )
+                                Text("${(downloadProgress * 100).toInt()}%", color = Color(0xFFB7C9BA))
+                            }
+                            Text(
+                                "Скачивается только клиентский JAR. Библиотеки, assets, Java Runtime и запуск игры будут следующими этапами.",
+                                color = Color(0xFFB7C9BA), fontSize = 12.sp
+                            )
+                        }
+                        Button(
+                            onClick = { showAddVersion = true },
+                            colors = ButtonDefaults.buttonColors(containerColor = Color(0xFF34463A))
                         ) {
                             Icon(Icons.Default.Add, contentDescription = null)
                             Spacer(Modifier.width(6.dp))
-                            Text("Добавить версию")
+                            Text("Добавить вручную")
                         }
                         versions.toList().forEach { version ->
                             Card(
