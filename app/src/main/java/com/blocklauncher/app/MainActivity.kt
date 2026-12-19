@@ -356,6 +356,9 @@ private fun BlockLauncherScreen() {
                         }
                         Card(colors = CardDefaults.cardColors(containerColor = Panel), shape = RoundedCornerShape(16.dp)) {
                             Column(Modifier.fillMaxWidth().padding(18.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                                Text("Нативный слой Android (JNI)", color = Color.White, fontSize = 17.sp, fontWeight = FontWeight.SemiBold)
+                                Text(NativeRuntimeBridge.diagnostics(), color = Color(0xFF9FE0A5), fontSize = 12.sp)
+                                Text("Это проверка JNI-модуля самого лаунчера. Она ещё не запускает libjvm.so и не означает, что Minecraft уже может стартовать.", color = Color(0xFFB7C9BA), fontSize = 11.sp)
                                 Text("Java Runtime для Android", color = Color.White, fontSize = 17.sp, fontWeight = FontWeight.SemiBold)
                                 Text(
                                     "Архитектура устройства: ${AndroidRuntimeManager.supportedAbi() ?: "неизвестна"}",
@@ -503,7 +506,7 @@ private fun BlockLauncherScreen() {
                     Text("Настройки", color = if (currentPage == "settings") Color.White else Color(0xFF8DA494))
                 }
             }
-            Text("BlockLauncher 0.7.0 • Android", modifier = Modifier.align(Alignment.CenterHorizontally), color = Color(0xFF718477), fontSize = 10.sp)
+            Text("BlockLauncher 0.8.0 • Android", modifier = Modifier.align(Alignment.CenterHorizontally), color = Color(0xFF718477), fontSize = 10.sp)
         }
     }
 }
