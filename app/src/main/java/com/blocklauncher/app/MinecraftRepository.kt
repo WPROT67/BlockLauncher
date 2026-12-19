@@ -100,7 +100,7 @@ object MinecraftRepository {
                         output.write(buffer, 0, count)
                         digest.update(buffer, 0, count)
                         received += count
-                        onProgress(received, download.size)
+                        withContext(Dispatchers.Main) { onProgress(received, download.size) }
                     }
                 }
             }
