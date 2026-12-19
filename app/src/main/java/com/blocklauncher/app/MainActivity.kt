@@ -447,7 +447,7 @@ private fun BlockLauncherScreen() {
                                                             }
                                                             replyTo = reply
                                                         }
-                                                        Messenger(binder).send(request)
+                                                        Messenger(requireNotNull(binder) { "Android не передал Binder отдельного процесса." }).send(request)
                                                     }.onFailure { error ->
                                                         isolatedProbeResult = "Не удалось отправить запрос JVM-процессу: ${error.message}"
                                                         isolatedProbeRunning = false
