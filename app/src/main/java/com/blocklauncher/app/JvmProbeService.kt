@@ -65,24 +65,22 @@ class JvmProbeService : Service() {
             return "ОШИБКА • bin/java отсутствует или не имеет права на исполнение."
         }
 
-        // Keep stdout/stderr off the Messenger channel; only bounded text is returned to the UI.\n        val outputFile = File(cacheDir, "java-version-${System.nanoTime()}.txt")
+        val outputFile = File(cacheDir, "java-version-${System.nanoTime()}.txt")
         val libraryPath = listOf(
             File(root, "lib/jli"),
             File(root, "lib"),
             File(root, "lib/server")
         ).joinToString(":") { it.absolutePath }
 
-        return try {
-            val process = ProcessBuilder(launcher.absolutePath, "-version")
-                .directory(root)
-                .redirectErrorStream(true)
-                .redirectOutput(outputFile)
-                .apply {
-                    environment()["JAVA_HOME"] = root.absolutePath
-                    environment()["LD_LIBRARY_PATH"] = libraryPath
-                }
-                .start()
+        val result: String = try {
+            val builder = ProcessBuilder(launcher.absolutePath, "-version")
+            builder.directory(root)
+            builder.redirectErrorStream(true)
+            builder.redirectOutput(outputFile)
+            builder.environment()["JAVA_HOME"] = root.absolutePath
+            builder.environment()["LD_LIBRARY_PATH"] = libraryPath
 
+            val process = builder.start()
             val finished = process.waitFor(15, java.util.concurrent.TimeUnit.SECONDS)
             if (!finished) {
                 process.destroy()
@@ -94,21 +92,20 @@ class JvmProbeService : Service() {
             } else {
                 val output = runCatching { outputFile.readText(Charsets.UTF_8).trim() }
                     .getOrDefault("")
-                val result = "Код завершения: ${process.exitValue()}."
-                when {
-                    process.exitValue() == 0 ->
-                        "УСПЕХ • Дочерний процесс bin/java -version завершился.\\n$output\\n$result"
-                    output.isNotBlank() ->
-                        "ОШИБКА • bin/java завершилась с ненулевым кодом.\\n$output\\n$result"
-                    else ->
-                        "ОШИБКА • bin/java завершилась с кодом ${process.exitValue()} без вывода."
+                val exitCode = process.exitValue()
+                if (exitCode == 0) {
+                    "УСПЕХ • bin/java -version завершилась.\n$output\nКод завершения: $exitCode."
+                } else if (output.isNotBlank()) {
+                    "ОШИБКА • bin/java завершилась с ненулевым кодом.\n$output\nКод завершения: $exitCode."
+                } else {
+                    "ОШИБКА • bin/java завершилась с кодом $exitCode без вывода."
                 }
             }
         } catch (error: Exception) {
-            "ОШИБКА • Не удалось запустить дочерний процесс bin/java: ${error.javaClass.simpleName}: ${error.message ?: "без подробностей"}"
-        } finally {
-            outputFile.delete()
+            "ОШИБКА • Не удалось запустить bin/java: ${error.javaClass.simpleName}: ${error.message ?: "без подробностей"}"
         }
+        outputFile.delete()
+        return result
     }
 
     private fun inspectBootstrapFiles(root: File): String {
