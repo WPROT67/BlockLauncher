@@ -337,3 +337,138 @@ Java_com_blocklauncher_app_NativeRuntimeBridge_nativeProbeJvm(
             "(JNI_CreateJavaVM, JNI_GetDefaultJavaVMInitArgs, JNI_GetCreatedJavaVMs). "
             "Библиотеки закрыты; JLI_Launch не вызывалась, JVM и Minecraft не запускались.");
 }
+
+
+#include <cstdio>
+#include <cstdlib>
+#include <cerrno>
+#include <unistd.h>
+
+namespace {
+using JliLaunch = int (*)(int, char**, int, const char**, int, const char**,
+                          const char*, const char*, const char*, const char*,
+                          unsigned char, unsigned char, unsigned char, int);
+
+std::string read_fd_output(int fd) {
+    if (fd < 0 || lseek(fd, 0, SEEK_SET) < 0) return {};
+    std::string output;
+    char buffer[1024];
+    ssize_t count;
+    while ((count = read(fd, buffer, sizeof(buffer))) > 0) {
+        if (output.size() < 16 * 1024) {
+            output.append(buffer, std::min(static_cast<size_t>(count),
+                                           16 * 1024 - output.size()));
+        }
+    }
+    return output;
+}
+}
+
+extern "C"
+JNIEXPORT jstring JNICALL
+Java_com_blocklauncher_app_NativeRuntimeBridge_nativeLaunchJavaVersion(
+        JNIEnv* env, jobject /* thiz */, jstring runtime_directory, jstring java_version) {
+    if (runtime_directory == nullptr || java_version == nullptr) {
+        return env->NewStringUTF("ОШИБКА • Не передан путь Runtime или версия Java.");
+    }
+    const char* raw_root = env->GetStringUTFChars(runtime_directory, nullptr);
+    const char* raw_version = env->GetStringUTFChars(java_version, nullptr);
+    if (raw_root == nullptr || raw_version == nullptr) {
+        if (raw_root != nullptr) env->ReleaseStringUTFChars(runtime_directory, raw_root);
+        if (raw_version != nullptr) env->ReleaseStringUTFChars(java_version, raw_version);
+        return env->NewStringUTF("ОШИБКА • Не удалось прочитать параметры запуска.");
+    }
+    const std::string root(raw_root);
+    const std::string version(raw_version);
+    env->ReleaseStringUTFChars(runtime_directory, raw_root);
+    env->ReleaseStringUTFChars(java_version, raw_version);
+
+    const std::string lib_dir = root + "/lib";
+    const std::string jli_dir = root + "/lib/jli";
+    const std::string jvm_dir = root + "/lib/server";
+    const std::string old_path = std::getenv("LD_LIBRARY_PATH") != nullptr
+            ? std::getenv("LD_LIBRARY_PATH") : "";
+    const std::string library_path = jli_dir + ":" + lib_dir + ":" + jvm_dir +
+            (old_path.empty() ? "" : ":" + old_path);
+    setenv("JAVA_HOME", root.c_str(), 1);
+    setenv("LD_LIBRARY_PATH", library_path.c_str(), 1);
+
+    // Keep the runtime's libraries globally loaded while JLI resolves libjvm.
+    const std::vector<std::string> libraries = {
+        root + "/lib/libjli.so",
+        root + "/lib/server/libjvm.so",
+        root + "/lib/libverify.so",
+        root + "/lib/libjava.so",
+        root + "/lib/libnet.so",
+        root + "/lib/libnio.so"
+    };
+    std::vector<void*> handles;
+    std::string load_error;
+    for (const auto& path : libraries) {
+        dlerror();
+        void* handle = dlopen(path.c_str(), RTLD_NOW | RTLD_GLOBAL);
+        if (handle == nullptr) {
+            const char* error = dlerror();
+            load_error = "Не удалось загрузить " + path + ": " +
+                    (error != nullptr ? error : "неизвестная ошибка");
+            break;
+        }
+        handles.push_back(handle);
+    }
+    if (!load_error.empty()) {
+        for (auto it = handles.rbegin(); it != handles.rend(); ++it) dlclose(*it);
+        return env->NewStringUTF(load_error.c_str());
+    }
+
+    dlerror();
+    auto launch = reinterpret_cast<JliLaunch>(dlsym(handles.front(), "JLI_Launch"));
+    const char* symbol_error = dlerror();
+    if (launch == nullptr || symbol_error != nullptr) {
+        for (auto it = handles.rbegin(); it != handles.rend(); ++it) dlclose(*it);
+        return env->NewStringUTF("ОШИБКА • Не удалось разрешить JLI_Launch.");
+    }
+
+    // JLI writes the version banner to stderr. Capture it without leaking
+    // output into the Android UI process; this service runs in :jvm_probe.
+    FILE* capture = tmpfile();
+    if (capture == nullptr) {
+        for (auto it = handles.rbegin(); it != handles.rend(); ++it) dlclose(*it);
+        return env->NewStringUTF("ОШИБКА • Не удалось создать буфер вывода JLI.");
+    }
+    fflush(stdout);
+    fflush(stderr);
+    const int saved_out = dup(STDOUT_FILENO);
+    const int saved_err = dup(STDERR_FILENO);
+    const int capture_fd = fileno(capture);
+    bool redirected = saved_out >= 0 && saved_err >= 0 &&
+            dup2(capture_fd, STDOUT_FILENO) >= 0 &&
+            dup2(capture_fd, STDERR_FILENO) >= 0;
+    int result = -1;
+    if (redirected) {
+        char arg0[] = "java";
+        char arg1[] = "-version";
+        char* argv[] = {arg0, arg1, nullptr};
+        result = launch(2, argv, 0, nullptr, 0, nullptr,
+                        version.c_str(), version.c_str(),
+                        arg0, arg0, 0, 1, 0, 0);
+        fflush(stdout);
+        fflush(stderr);
+        dup2(saved_out, STDOUT_FILENO);
+        dup2(saved_err, STDERR_FILENO);
+    }
+    if (saved_out >= 0) close(saved_out);
+    if (saved_err >= 0) close(saved_err);
+    const std::string output = redirected ? read_fd_output(capture_fd) : "";
+    fclose(capture);
+    for (auto it = handles.rbegin(); it != handles.rend(); ++it) dlclose(*it);
+
+    std::string response;
+    if (!redirected) {
+        response = "ОШИБКА • Не удалось перенаправить вывод JLI.";
+    } else {
+        response = "JLI_Launch завершилась с кодом " + std::to_string(result) + ".";
+        if (!output.empty()) response += "\n" + output;
+        if (result == 0) response = "УСПЕХ • Java launcher выполнил -version.\n" + response;
+    }
+    return env->NewStringUTF(response.c_str());
+}
