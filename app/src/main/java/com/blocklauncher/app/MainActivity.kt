@@ -444,6 +444,7 @@ private fun BlockLauncherScreen() {
                                                         val request = Message.obtain(null, JvmProbeService.MSG_PROBE).apply {
                                                             data = Bundle().apply {
                                                                 putString(JvmProbeService.KEY_RUNTIME_PATH, runtimePath)
+                                                                putInt(JvmProbeService.KEY_CALLER_PID, android.os.Process.myPid())
                                                             }
                                                             replyTo = reply
                                                         }
@@ -475,13 +476,13 @@ private fun BlockLauncherScreen() {
                                         enabled = !isolatedProbeRunning && runtimeDiagnostic?.installed == true,
                                         colors = ButtonDefaults.buttonColors(containerColor = Color(0xFF34463A))
                                     ) {
-                                        Text(if (isolatedProbeRunning) "Проверка в отдельном процессе..." else "Проверить в отдельном процессе")
+                                        Text(if (isolatedProbeRunning) "Проверка в отдельном процессе..." else "Проверить в отдельном процессе приложения")
                                     }
                                     isolatedProbeResult?.let {
                                         Text(it, color = if (it.contains("УСПЕХ")) Color(0xFF9FE0A5) else Color(0xFFFFC078), fontSize = 11.sp)
                                     }
                                     Text(
-                                        "Изолированный процесс проверяет загрузку библиотек отдельно от интерфейса. JVM пока не создаётся.",
+                                        "Сервис работает в отдельном процессе приложения с тем же UID и проверяет загрузку библиотек вне UI-процесса. Это не Android isolatedProcess; JVM пока не создаётся.",
                                         color = Color(0xFFB7C9BA), fontSize = 11.sp
                                     )
                                 }
