@@ -102,6 +102,8 @@ private fun BlockLauncherScreen() {
     var runtimeDiagnostic by remember { mutableStateOf<AndroidRuntimeInfo?>(null) }
     var jliProbeRunning by remember { mutableStateOf(false) }
     var jliProbeResult by remember { mutableStateOf<String?>(null) }
+    var jvmProbeRunning by remember { mutableStateOf(false) }
+    var jvmProbeResult by remember { mutableStateOf<String?>(null) }
     val scope = rememberCoroutineScope()
 
     fun saveVersions() {
@@ -389,6 +391,29 @@ private fun BlockLauncherScreen() {
                                         Text(if (jliProbeRunning) "Проверяю Android linker..." else "Проверить загрузку libjli.so")
                                     }
                                     jliProbeResult?.let {
+                                        Text(it, color = if (it.startsWith("УСПЕХ")) Color(0xFF9FE0A5) else Color(0xFFFFC078), fontSize = 11.sp)
+                                    }
+                                    Button(
+                                        onClick = {
+                                            val runtimePath = runtimeDiagnostic!!.runtimeDirectory.canonicalPath
+                                            scope.launch {
+                                                jvmProbeRunning = true
+                                                jvmProbeResult = null
+                                                try {
+                                                    jvmProbeResult = withContext(Dispatchers.IO) {
+                                                        NativeRuntimeBridge.probeJvm(runtimePath)
+                                                    }
+                                                } finally {
+                                                    jvmProbeRunning = false
+                                                }
+                                            }
+                                        },
+                                        enabled = !jvmProbeRunning,
+                                        colors = ButtonDefaults.buttonColors(containerColor = Color(0xFF34463A))
+                                    ) {
+                                        Text(if (jvmProbeRunning) "Проверяю libjvm.so..." else "Проверить загрузку libjvm.so")
+                                    }
+                                    jvmProbeResult?.let {
                                         Text(it, color = if (it.startsWith("УСПЕХ")) Color(0xFF9FE0A5) else Color(0xFFFFC078), fontSize = 11.sp)
                                     }
                                     Text(
