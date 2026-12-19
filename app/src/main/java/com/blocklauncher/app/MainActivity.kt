@@ -92,6 +92,8 @@ private fun BlockLauncherScreen() {
     val remoteVersions = remember { mutableStateListOf<MinecraftVersion>() }
     var catalogLoading by remember { mutableStateOf(false) }
     var downloading by remember { mutableStateOf(false) }
+    var contentDownloading by remember { mutableStateOf(false) }
+    var contentProgress by remember { mutableStateOf(0f) }
     var downloadProgress by remember { mutableStateOf(0f) }
     var catalogError by remember { mutableStateOf<String?>(null) }
     val scope = rememberCoroutineScope()
@@ -243,8 +245,44 @@ private fun BlockLauncherScreen() {
                                 )
                                 Text("${(downloadProgress * 100).toInt()}%", color = Color(0xFFB7C9BA))
                             }
+                            Button(
+                                onClick = {
+                                    val selected = remoteVersions.firstOrNull { it.id == selectedVersion }
+                                    if (selected == null) {
+                                        catalogError = "Сначала выбери версию из официального каталога"
+                                    } else {
+                                        scope.launch {
+                                            contentDownloading = true
+                                            contentProgress = 0f
+                                            catalogError = null
+                                            try {
+                                                val result = MinecraftContentRepository.downloadLibrariesAndAssets(context, selected) { received, total ->
+                                                    contentProgress = if (total > 0L) received.toFloat() / total else 0f
+                                                }
+                                                statusMessage = "Зависимости готовы: библиотек ${result.librariesDownloaded}, ресурсов ${result.assetsDownloaded}."
+                                            } catch (error: Exception) {
+                                                catalogError = error.message ?: "Ошибка загрузки библиотек и ресурсов"
+                                            } finally {
+                                                contentDownloading = false
+                                            }
+                                        }
+                                    }
+                                },
+                                enabled = !contentDownloading && !downloading,
+                                colors = ButtonDefaults.buttonColors(containerColor = Color(0xFF34463A))
+                            ) {
+                                Text(if (contentDownloading) "Загружаю библиотеки и assets..." else "Скачать библиотеки и ресурсы")
+                            }
+                            if (contentDownloading) {
+                                androidx.compose.material3.LinearProgressIndicator(
+                                    progress = { contentProgress },
+                                    modifier = Modifier.fillMaxWidth(),
+                                    color = Accent
+                                )
+                                Text("${(contentProgress * 100).toInt()}%", color = Color(0xFFB7C9BA))
+                            }
                             Text(
-                                "Скачивается только клиентский JAR. Библиотеки, assets, Java Runtime и запуск игры будут следующими этапами.",
+                                "Клиентский JAR загружается отдельно. Нативные desktop-библиотеки не устанавливаются на Android; Java Runtime и графический backend — отдельные этапы.",
                                 color = Color(0xFFB7C9BA), fontSize = 12.sp
                             )
                         }
@@ -373,7 +411,7 @@ private fun BlockLauncherScreen() {
                     Text("Настройки", color = if (currentPage == "settings") Color.White else Color(0xFF8DA494))
                 }
             }
-            Text("BlockLauncher 0.2.0 • Android", modifier = Modifier.align(Alignment.CenterHorizontally), color = Color(0xFF718477), fontSize = 10.sp)
+            Text("BlockLauncher 0.4.0 • Android", modifier = Modifier.align(Alignment.CenterHorizontally), color = Color(0xFF718477), fontSize = 10.sp)
         }
     }
 }
