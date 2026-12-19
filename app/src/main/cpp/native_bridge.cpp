@@ -339,6 +339,7 @@ Java_com_blocklauncher_app_NativeRuntimeBridge_nativeProbeJvm(
 }
 
 
+#include <algorithm>
 #include <cstdio>
 #include <cstdlib>
 #include <cerrno>
@@ -440,9 +441,9 @@ Java_com_blocklauncher_app_NativeRuntimeBridge_nativeLaunchJavaVersion(
     const int saved_out = dup(STDOUT_FILENO);
     const int saved_err = dup(STDERR_FILENO);
     const int capture_fd = fileno(capture);
-    bool redirected = saved_out >= 0 && saved_err >= 0 &&
-            dup2(capture_fd, STDOUT_FILENO) >= 0 &&
-            dup2(capture_fd, STDERR_FILENO) >= 0;
+    const bool out_redirected = saved_out >= 0 && dup2(capture_fd, STDOUT_FILENO) >= 0;
+    const bool err_redirected = saved_err >= 0 && dup2(capture_fd, STDERR_FILENO) >= 0;
+    const bool redirected = out_redirected && err_redirected;
     int result = -1;
     if (redirected) {
         char arg0[] = "java";
@@ -456,6 +457,8 @@ Java_com_blocklauncher_app_NativeRuntimeBridge_nativeLaunchJavaVersion(
         dup2(saved_out, STDOUT_FILENO);
         dup2(saved_err, STDERR_FILENO);
     }
+    if (out_redirected) dup2(saved_out, STDOUT_FILENO);
+    if (err_redirected) dup2(saved_err, STDERR_FILENO);
     if (saved_out >= 0) close(saved_out);
     if (saved_err >= 0) close(saved_err);
     const std::string output = redirected ? read_fd_output(capture_fd) : "";
