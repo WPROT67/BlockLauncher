@@ -3,7 +3,6 @@ package com.blocklauncher.app
 import android.os.Bundle
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
-import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -13,15 +12,19 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateListOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
@@ -49,8 +52,48 @@ class MainActivity : ComponentActivity() {
 
 @Composable
 private fun BlockLauncherScreen() {
-    val versions = listOf("1.21.4", "1.21.1", "1.20.1", "1.19.4", "1.16.5")
-    var selectedVersion by remember { mutableStateOf(versions[2]) }
+    val versions = remember {
+        mutableStateListOf("1.21.4", "1.21.1", "1.20.1", "1.19.4", "1.16.5")
+    }
+    var selectedVersion by remember { mutableStateOf("1.20.1") }
+    var showAddVersion by remember { mutableStateOf(false) }
+    var newVersion by remember { mutableStateOf("") }
+
+    if (showAddVersion) {
+        AlertDialog(
+            onDismissRequest = { showAddVersion = false },
+            title = { Text("Добавить версию") },
+            text = {
+                OutlinedTextField(
+                    value = newVersion,
+                    onValueChange = { newVersion = it },
+                    label = { Text("Версия Minecraft") },
+                    placeholder = { Text("Например, 1.21.5") },
+                    singleLine = true
+                )
+            },
+            confirmButton = {
+                TextButton(
+                    onClick = {
+                        val version = newVersion.trim()
+                        if (version.isNotEmpty() && version !in versions) {
+                            versions.add(version)
+                            selectedVersion = version
+                        }
+                        newVersion = ""
+                        showAddVersion = false
+                    }
+                ) {
+                    Text("Добавить")
+                }
+            },
+            dismissButton = {
+                TextButton(onClick = { showAddVersion = false }) {
+                    Text("Отмена")
+                }
+            }
+        )
+    }
 
     Surface(
         modifier = Modifier.fillMaxSize(),
@@ -115,7 +158,10 @@ private fun BlockLauncherScreen() {
                         fontWeight = FontWeight.SemiBold
                     )
                     Spacer(modifier = Modifier.height(12.dp))
-                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Row(
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
                         versions.forEach { version ->
                             Button(
                                 onClick = { selectedVersion = version },
@@ -125,6 +171,13 @@ private fun BlockLauncherScreen() {
                             ) {
                                 Text(version, fontSize = 11.sp)
                             }
+                        }
+                        Button(
+                            onClick = { showAddVersion = true },
+                            colors = ButtonDefaults.buttonColors(containerColor = Accent),
+                            shape = RoundedCornerShape(12.dp)
+                        ) {
+                            Text("+", fontSize = 22.sp, fontWeight = FontWeight.Bold)
                         }
                     }
                 }
