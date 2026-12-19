@@ -14,5 +14,13 @@ object NativeRuntimeBridge {
         "Нативный JNI-модуль недоступен: ${error.message ?: error.javaClass.simpleName}"
     }
 
+    fun runtimeFilesDiagnostics(runtimeDirectory: String): String = runCatching {
+        System.loadLibrary("blocklauncher")
+        nativeRuntimeFiles(runtimeDirectory)
+    }.getOrElse { error ->
+        "Проверка файлов Runtime через JNI недоступна: ${error.message ?: error.javaClass.simpleName}"
+    }
+
     private external fun nativeBridgeInfo(): String
+    private external fun nativeRuntimeFiles(runtimeDirectory: String): String
 }
