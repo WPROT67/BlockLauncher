@@ -35,15 +35,15 @@ object NativeRuntimeBridge {
         "Проверка загрузки libjvm.so завершилась ошибкой: ${error.message ?: error.javaClass.simpleName}"
     }
 
-    fun launchJavaVersion(runtimeDirectory: String, javaVersion: String): String = runCatching {
+    fun launchJavaVersion(runtimeDirectory: String, javaVersion: String, outputFilePath: String): String = runCatching {
         System.loadLibrary("blocklauncher")
-        nativeLaunchJavaVersion(runtimeDirectory, javaVersion)
+        nativeLaunchJavaVersion(runtimeDirectory, javaVersion, outputFilePath)
     }.getOrElse { error ->
         "Нативный запуск JLI завершился ошибкой: ${error.message ?: error.javaClass.simpleName}"
     }
 
     private external fun nativeProbeJvm(runtimeDirectory: String): String
-    private external fun nativeLaunchJavaVersion(runtimeDirectory: String, javaVersion: String): String
+    private external fun nativeLaunchJavaVersion(runtimeDirectory: String, javaVersion: String, outputFilePath: String): String
     private external fun nativeProbeJli(runtimeDirectory: String): String
     private external fun nativeBridgeInfo(): String
     private external fun nativeRuntimeFiles(runtimeDirectory: String): String
