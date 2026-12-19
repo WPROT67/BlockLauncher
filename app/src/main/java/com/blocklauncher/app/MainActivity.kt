@@ -461,16 +461,43 @@ private fun BlockLauncherScreen() {
                                                     isolatedProbeRunning = false
                                                 }
                                             }
-                                            val bound = runCatching {
+                                            val serviceComponent = ComponentName(
+                                                context.packageName,
+                                                "com.blocklauncher.app.JvmProbeService"
+                                            )
+                                            val serviceIntent = Intent().setComponent(serviceComponent)
+                                            val resolution = runCatching {
+                                                context.packageManager.resolveService(serviceIntent, 0)
+                                            }.getOrNull()
+                                            val serviceState = runCatching {
+                                                context.packageManager.getServiceInfo(serviceComponent, 0)
+                                            }.fold(
+                                                onSuccess = { info ->
+                                                    "сервис найден в манифесте; enabled=${info.enabled}, exported=${info.exported}, process=${info.processName}"
+                                                },
+                                                onFailure = { error ->
+                                                    "сервис не найден PackageManager: ${error.javaClass.simpleName}: ${error.message}"
+                                                }
+                                            )
+                                            val boundResult = runCatching {
                                                 context.bindService(
-                                                    Intent(context, JvmProbeService::class.java),
+                                                    serviceIntent,
                                                     connection,
                                                     Context.BIND_AUTO_CREATE
                                                 )
-                                            }.getOrDefault(false)
+                                            }
+                                            val bound = boundResult.getOrDefault(false)
                                             if (!bound) {
                                                 isolatedProbeRunning = false
-                                                isolatedProbeResult = "Android не смог подключить отдельный процесс диагностики."
+                                                val resolveState = if (resolution == null) {
+                                                    "resolveService=null"
+                                                } else {
+                                                    "resolveService=${resolution.serviceInfo?.name ?: "без имени"}"
+                                                }
+                                                val bindError = boundResult.exceptionOrNull()?.let {
+                                                    " Ошибка: ${it.javaClass.simpleName}: ${it.message}"
+                                                }.orEmpty()
+                                                isolatedProbeResult = "Не удалось подключить JVM-сервис: $serviceState; $resolveState.$bindError"
                                             }
                                         },
                                         enabled = !isolatedProbeRunning && runtimeDiagnostic?.installed == true,
