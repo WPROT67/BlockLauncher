@@ -65,7 +65,7 @@ class JvmProbeService : Service() {
             return "ОШИБКА • bin/java отсутствует или не имеет права на исполнение."
         }
 
-        val outputFile = File(cacheDir, "java-version-${System.nanoTime()}.txt")
+        // Keep stdout/stderr off the Messenger channel; only bounded text is returned to the UI.\n        val outputFile = File(cacheDir, "java-version-${System.nanoTime()}.txt")
         val libraryPath = listOf(
             File(root, "lib/jli"),
             File(root, "lib"),
