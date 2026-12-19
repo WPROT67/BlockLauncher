@@ -430,6 +430,13 @@ private fun BlockLauncherScreen() {
                                             val runtimePath = runtimeDiagnostic!!.runtimeDirectory.canonicalPath
                                             isolatedProbeRunning = true
                                             isolatedProbeResult = null
+                                            val serviceComponent = ComponentName(
+                                                context.packageName,
+                                                "com.blocklauncher.app.JvmProbeService"
+                                            )
+                                            val serviceIntent = Intent().setComponent(serviceComponent)
+                                            val appContext = context.applicationContext
+                                            var serviceStarted = false
                                             lateinit var connection: ServiceConnection
                                             val reply = Messenger(Handler(Looper.getMainLooper()) { response ->
                                                 isolatedProbeResult = response.data.getString(JvmProbeService.KEY_RESULT)
@@ -454,7 +461,7 @@ private fun BlockLauncherScreen() {
                                                         isolatedProbeResult = "Не удалось отправить запрос JVM-процессу: ${error.message}"
                                                         isolatedProbeRunning = false
                                                         runCatching { appContext.unbindService(this) }
-                                                    if (serviceStarted) runCatching { appContext.stopService(serviceIntent) }
+                                                        if (serviceStarted) runCatching { appContext.stopService(serviceIntent) }
                                                     }
                                                 }
 
@@ -463,26 +470,19 @@ private fun BlockLauncherScreen() {
                                                     isolatedProbeRunning = false
                                                 }
                                             }
-                                            val serviceComponent = ComponentName(
-                                                context.packageName,
-                                                "com.blocklauncher.app.JvmProbeService"
-                                            )
-                                            val serviceIntent = Intent().setComponent(serviceComponent)
                                             val resolution = runCatching {
-                                                context.packageManager.resolveService(serviceIntent, 0)
+                                                appContext.packageManager.resolveService(serviceIntent, 0)
                                             }.getOrNull()
                                             val serviceState = runCatching {
-                                                context.packageManager.getServiceInfo(serviceComponent, 0)
+                                                appContext.packageManager.getServiceInfo(serviceComponent, 0)
                                             }.fold(
                                                 onSuccess = { info ->
-                                                    "сервис найден в манифесте; enabled=${info.enabled}, exported=${info.exported}, process=${info.processName}"
+                                                    "сервис найден в манифесте; enabled=${info.enabled}, exported=${info.exported}, process=${info.processName}, uid=${info.applicationInfo.uid}, permission=${info.permission ?: "нет"}"
                                                 },
                                                 onFailure = { error ->
                                                     "сервис не найден PackageManager: ${error.javaClass.simpleName}: ${error.message}"
                                                 }
                                             )
-                                            val appContext = context.applicationContext
-                                            var serviceStarted = false
                                             val startResult = runCatching {
                                                 appContext.startService(serviceIntent)
                                             }
