@@ -97,6 +97,8 @@ private fun BlockLauncherScreen() {
     var downloadProgress by remember { mutableStateOf(0f) }
     var catalogError by remember { mutableStateOf<String?>(null) }
     var runtimeChecking by remember { mutableStateOf(false) }
+    var runtimeDownloading by remember { mutableStateOf(false) }
+    var runtimeDownloadProgress by remember { mutableStateOf(0f) }
     var runtimeDiagnostic by remember { mutableStateOf<AndroidRuntimeInfo?>(null) }
     val scope = rememberCoroutineScope()
 
@@ -394,6 +396,50 @@ private fun BlockLauncherScreen() {
                                 ) {
                                     Text(if (runtimeChecking) "Проверяю..." else "Проверить Java Runtime")
                                 }
+                                Button(
+                                    onClick = {
+                                        val requiredJava = runtimeDiagnostic?.javaMajor
+                                        if (requiredJava == null) {
+                                            statusMessage = "Сначала проверь Java для выбранной версии Minecraft."
+                                        } else {
+                                            scope.launch {
+                                                runtimeDownloading = true
+                                                runtimeDownloadProgress = 0f
+                                                try {
+                                                    val installed = AndroidRuntimeManager.install(context, requiredJava) { progress ->
+                                                        withContext(Dispatchers.Main) {
+                                                            runtimeDownloadProgress = if (progress.total > 0L) progress.received.toFloat() / progress.total else 0f
+                                                            if (progress.extracting) statusMessage = "Распаковываю Java Runtime..."
+                                                        }
+                                                    }
+                                                    runtimeDiagnostic = installed
+                                                    statusMessage = installed.details
+                                                } catch (error: Exception) {
+                                                    statusMessage = error.message ?: "Не удалось установить Java Runtime"
+                                                    catalogError = statusMessage
+                                                } finally {
+                                                    runtimeDownloading = false
+                                                }
+                                            }
+                                        }
+                                    },
+                                    enabled = runtimeDiagnostic != null && !runtimeDownloading && !runtimeChecking,
+                                    colors = ButtonDefaults.buttonColors(containerColor = Accent)
+                                ) {
+                                    Text(if (runtimeDownloading) "Устанавливаю Java..." else "Скачать и установить требуемую Java")
+                                }
+                                if (runtimeDownloading) {
+                                    androidx.compose.material3.LinearProgressIndicator(
+                                        progress = { runtimeDownloadProgress },
+                                        modifier = Modifier.fillMaxWidth(),
+                                        color = Accent
+                                    )
+                                    Text("${(runtimeDownloadProgress * 100).toInt()}%", color = Color(0xFFB7C9BA))
+                                }
+                                Text(
+                                    "Пакеты загружаются из GitHub Releases AngelAuraMC. Перед распаковкой проверяется SHA-256, версия Java и ABI; установка выполняется через временный каталог.",
+                                    color = Color(0xFFB7C9BA), fontSize = 11.sp
+                                )
                             }
                         }
                     }
@@ -457,7 +503,7 @@ private fun BlockLauncherScreen() {
                     Text("Настройки", color = if (currentPage == "settings") Color.White else Color(0xFF8DA494))
                 }
             }
-            Text("BlockLauncher 0.6.0 • Android", modifier = Modifier.align(Alignment.CenterHorizontally), color = Color(0xFF718477), fontSize = 10.sp)
+            Text("BlockLauncher 0.7.0 • Android", modifier = Modifier.align(Alignment.CenterHorizontally), color = Color(0xFF718477), fontSize = 10.sp)
         }
     }
 }
