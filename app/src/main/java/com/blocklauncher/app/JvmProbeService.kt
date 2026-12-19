@@ -77,7 +77,50 @@ class JvmProbeService : Service() {
         if (nestedJvm != null && !File(root, "lib/server/libjvm.so").exists()) {
             lines.add("OK • Найдена JVM в нестандартном месте (${nestedJvm.relativeTo(root).path})")
         }
+        lines.addAll(inspectJavaLauncher(File(root, "bin/java")))
         return lines.joinToString("\n")
+    }
+
+    private fun inspectJavaLauncher(launcher: File): List<String> {
+        if (!launcher.isFile) return listOf("ОШИБКА • bin/java отсутствует или не является файлом.")
+        if (!launcher.canExecute()) return listOf("ОШИБКА • bin/java не имеет права на исполнение.")
+
+        val header = ByteArray(20)
+        val count = runCatching { launcher.inputStream().use { it.read(header) } }.getOrDefault(-1)
+        if (count >= 2 && header[0] == '#'.code.toByte() && header[1] == '!'.code.toByte()) {
+            return listOf("ИНФО • bin/java является скриптом, а не ELF-файлом.")
+        }
+        if (count < header.size || header[0] != 0x7f.toByte() ||
+            header[1] != 'E'.code.toByte() || header[2] != 'L'.code.toByte() ||
+            header[3] != 'F'.code.toByte()
+        ) return listOf("ОШИБКА • bin/java не распознан как ELF executable.")
+
+        val elfClass = header[4].toInt() and 0xff
+        val littleEndian = (header[5].toInt() and 0xff) == 1
+        val machine = if (littleEndian) {
+            (header[18].toInt() and 0xff) or ((header[19].toInt() and 0xff) shl 8)
+        } else {
+            ((header[18].toInt() and 0xff) shl 8) or (header[19].toInt() and 0xff)
+        }
+        val expected = when (android.os.Build.SUPPORTED_ABIS.firstOrNull()) {
+            "arm64-v8a" -> 2 to 183
+            "armeabi-v7a" -> 1 to 40
+            "x86_64" -> 2 to 62
+            "x86" -> 1 to 3
+            else -> null
+        }
+        val architecture = when (machine) {
+            183 -> "AArch64"
+            40 -> "ARM"
+            62 -> "x86_64"
+            3 -> "x86"
+            else -> "machine=$machine"
+        }
+        return listOf(
+            if (littleEndian && expected == (elfClass to machine))
+                "OK • bin/java — ELF $architecture, ABI совпадает."
+            else "ОШИБКА • bin/java — ELF $architecture (class=$elfClass, littleEndian=$littleEndian), ABI устройства не совпадает."
+        )
     }
 
     override fun onBind(intent: Intent?): IBinder = messenger.binder
