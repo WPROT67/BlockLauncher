@@ -96,6 +96,8 @@ private fun BlockLauncherScreen() {
     var contentProgress by remember { mutableStateOf(0f) }
     var downloadProgress by remember { mutableStateOf(0f) }
     var catalogError by remember { mutableStateOf<String?>(null) }
+    var runtimeChecking by remember { mutableStateOf(false) }
+    var runtimeDiagnostic by remember { mutableStateOf<AndroidRuntimeInfo?>(null) }
     val scope = rememberCoroutineScope()
 
     fun saveVersions() {
@@ -350,6 +352,50 @@ private fun BlockLauncherScreen() {
                                 Text("Память: ${ramGb.toInt()} ГБ", color = Color(0xFFB7C9BA))
                             }
                         }
+                        Card(colors = CardDefaults.cardColors(containerColor = Panel), shape = RoundedCornerShape(16.dp)) {
+                            Column(Modifier.fillMaxWidth().padding(18.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                                Text("Java Runtime для Android", color = Color.White, fontSize = 17.sp, fontWeight = FontWeight.SemiBold)
+                                Text(
+                                    "Архитектура устройства: ${AndroidRuntimeManager.supportedAbi() ?: "неизвестна"}",
+                                    color = Color(0xFFB7C9BA)
+                                )
+                                runtimeDiagnostic?.let { diagnostic ->
+                                    Text(
+                                        "Требуется Java ${diagnostic.javaMajor} • ${diagnostic.abi}",
+                                        color = Color.White,
+                                        fontWeight = FontWeight.Medium
+                                    )
+                                    Text(diagnostic.details, color = if (diagnostic.installed) Color(0xFF9FE0A5) else Color(0xFFFFC078), fontSize = 12.sp)
+                                } ?: Text(
+                                    "Проверь, какая версия Java нужна выбранной версии Minecraft и есть ли подходящая Android JVM.",
+                                    color = Color(0xFFB7C9BA),
+                                    fontSize = 12.sp
+                                )
+                                Button(
+                                    onClick = {
+                                        scope.launch {
+                                            runtimeChecking = true
+                                            try {
+                                                val versionsFromCatalog = MinecraftRepository.fetchVersions()
+                                                val selected = versionsFromCatalog.firstOrNull { it.id == selectedVersion }
+                                                    ?: error("Версия $selectedVersion не найдена в официальном каталоге")
+                                                val client = MinecraftRepository.fetchClientDownload(selected)
+                                                runtimeDiagnostic = AndroidRuntimeManager.inspect(context, client.javaMajorVersion)
+                                                statusMessage = runtimeDiagnostic?.details ?: "Проверка завершена"
+                                            } catch (error: Exception) {
+                                                catalogError = error.message ?: "Не удалось проверить Java Runtime"
+                                            } finally {
+                                                runtimeChecking = false
+                                            }
+                                        }
+                                    },
+                                    enabled = !runtimeChecking,
+                                    colors = ButtonDefaults.buttonColors(containerColor = Color(0xFF34463A))
+                                ) {
+                                    Text(if (runtimeChecking) "Проверяю..." else "Проверить Java Runtime")
+                                }
+                            }
+                        }
                     }
                     else -> {
                         Text("Привет, игрок!", color = Color.White, fontSize = 29.sp, fontWeight = FontWeight.Bold)
@@ -411,7 +457,7 @@ private fun BlockLauncherScreen() {
                     Text("Настройки", color = if (currentPage == "settings") Color.White else Color(0xFF8DA494))
                 }
             }
-            Text("BlockLauncher 0.4.0 • Android", modifier = Modifier.align(Alignment.CenterHorizontally), color = Color(0xFF718477), fontSize = 10.sp)
+            Text("BlockLauncher 0.5.0 • Android", modifier = Modifier.align(Alignment.CenterHorizontally), color = Color(0xFF718477), fontSize = 10.sp)
         }
     }
 }
