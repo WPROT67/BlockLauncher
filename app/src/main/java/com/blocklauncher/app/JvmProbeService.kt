@@ -9,6 +9,7 @@ import android.os.IBinder
 import android.os.Message
 import android.os.Messenger
 import android.os.Process
+import java.io.File
 
 /**
  * Runs native runtime diagnostics away from the UI process.
@@ -36,17 +37,47 @@ class JvmProbeService : Service() {
             } else {
                 NativeRuntimeBridge.probeJvm(runtimePath)
             }
+            val bootstrap = if (runtimePath.isNullOrBlank()) "" else inspectBootstrapFiles(File(runtimePath))
             val response = Message.obtain(null, MSG_RESULT).apply {
                 data = Bundle().apply {
                     putString(
                         KEY_RESULT,
-                        "Отдельный процесс • PID ${Process.myPid()}\n$diagnostic"
+                        "$processInfo\nОтдельный процесс • PID ${Process.myPid()}\n$diagnostic\n\nПодготовка Java bootstrap:\n$bootstrap"
                     )
                 }
             }
             runCatching { request.replyTo?.send(response) }
             true
         })
+    }
+
+    private fun inspectBootstrapFiles(root: File): String {
+        val checks = listOf(
+            "bin/java" to "Исполняемый файл Java",
+            "lib/libjli.so" to "JLI launcher",
+            "lib/server/libjvm.so" to "JVM (стандартный путь)",
+            "lib/modules" to "Модули Java",
+            "lib/jvm.cfg" to "Конфигурация JVM",
+            "conf/security/java.security" to "Политика безопасности",
+            "lib/security/cacerts" to "Хранилище сертификатов",
+            "release" to "Метаданные Runtime"
+        )
+        val lines = checks.map { (relative, label) ->
+            val file = File(root, relative)
+            val state = when {
+                !file.exists() -> "НЕТ"
+                file.isDirectory -> "КАТАЛОГ"
+                relative == "bin/java" && !file.canExecute() -> "ЕСТЬ, НО НЕ ИСПОЛНЯЕМЫЙ"
+                else -> "OK"
+            }
+            "$state • $label (${file.relativeTo(root).path})"
+        }.toMutableList()
+        val nestedJvm = root.walkTopDown().maxDepth(6)
+            .firstOrNull { it.isFile && it.name == "libjvm.so" }
+        if (nestedJvm != null && !File(root, "lib/server/libjvm.so").exists()) {
+            lines.add("OK • Найдена JVM в нестандартном месте (${nestedJvm.relativeTo(root).path})")
+        }
+        return lines.joinToString("\n")
     }
 
     override fun onBind(intent: Intent?): IBinder = messenger.binder
