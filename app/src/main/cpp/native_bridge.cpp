@@ -8,6 +8,7 @@
 #include <string>
 #include <sys/stat.h>
 #include <vector>
+#include <utility>
 
 namespace {
 std::string find_jvm_library(const std::string& root) {
