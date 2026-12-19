@@ -23,6 +23,13 @@ class JvmProbeService : Service() {
         worker = HandlerThread("BlockLauncher-JVM-Probe").apply { start() }
         messenger = Messenger(Handler(worker.looper) { request ->
             if (request.what != MSG_PROBE) return@Handler false
+            val callerPid = request.data.getInt(KEY_CALLER_PID, -1)
+            val servicePid = Process.myPid()
+            val processInfo = when {
+                callerPid <= 0 -> "PID вызывающего процесса не передан."
+                callerPid == servicePid -> "ВНИМАНИЕ: запрос обработан в том же процессе, что и интерфейс."
+                else -> "Подтвержден отдельный процесс приложения (UI PID $callerPid → probe PID $servicePid)."
+            }
             val runtimePath = request.data.getString(KEY_RUNTIME_PATH)
             val diagnostic = if (runtimePath.isNullOrBlank()) {
                 "Каталог Runtime не передан отдельному процессу."
@@ -53,6 +60,7 @@ class JvmProbeService : Service() {
         const val MSG_PROBE = 1
         const val MSG_RESULT = 2
         const val KEY_RUNTIME_PATH = "runtime_path"
+        const val KEY_CALLER_PID = "caller_pid"
         const val KEY_RESULT = "result"
     }
 }
