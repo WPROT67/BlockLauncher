@@ -1,5 +1,7 @@
 #include <jni.h>
 #include <cstdint>
+#include <cstring>
+#include <iterator>
 #include <fstream>
 #include <string>
 #include <sys/stat.h>
@@ -38,6 +40,23 @@ bool compatible_elf(const std::string& path) {
     return false;
 #endif
 }
+uint64_t read_le(const std::vector<unsigned char>& d, size_t o, size_t n) { if(n>8||o>d.size()||n>d.size()-o)return UINT64_MAX; uint64_t v=0; for(size_t i=0;i<n;++i)v|=static_cast<uint64_t>(d[o+i])<<(i*8); return v; }
+bool has_exported_symbol(const std::string& path, const std::string& wanted) {
+ std::ifstream in(path, std::ios::binary); if(!in)return false;
+ std::vector<unsigned char> d((std::istreambuf_iterator<char>(in)), std::istreambuf_iterator<char>());
+ if(d.size()<64||d[0]!=0x7f||d[1]!='E'||d[2]!='L'||d[3]!='F'||d[5]!=1)return false;
+ bool is64=d[4]==2; if(!is64&&d[4]!=1)return false;
+ uint64_t off=read_le(d,is64?40:32,is64?8:4), ent=read_le(d,is64?58:46,2), count=read_le(d,is64?60:48,2);
+ if(off==UINT64_MAX||ent==0||count==0||off>d.size()||count>(d.size()-off)/ent)return false;
+ for(uint64_t i=0;i<count;++i){ uint64_t s=off+i*ent; if(read_le(d,s+4,4)!=11)continue;
+ uint64_t so=read_le(d,s+(is64?24:16),is64?8:4), ss=read_le(d,s+(is64?32:20),is64?8:4), link=read_le(d,s+(is64?40:24),4), se=read_le(d,s+(is64?56:36),is64?8:4);
+ if(link>=count||se<(is64?24U:16U)||so>d.size()||ss>d.size()-so)continue;
+ uint64_t ts=off+link*ent, to=read_le(d,ts+(is64?24:16),is64?8:4), tz=read_le(d,ts+(is64?32:20),is64?8:4); if(to>d.size()||tz>d.size()-to)continue;
+ for(uint64_t p=0;p+se<=ss;p+=se){ uint64_t y=so+p, no=read_le(d,y,4), inf=read_le(d,y+(is64?4:12),1); if(no>=tz||(inf>>4)==0)continue;
+ const char* name=reinterpret_cast<const char*>(d.data()+to+no); size_t rem=static_cast<size_t>(tz-no); const void* end=std::memchr(name,0,rem);
+ if(end&&std::string(name,static_cast<const char*>(end)-name)==wanted)return true; }} return false;
+}
+
 }
 
 extern "C"
@@ -102,7 +121,8 @@ Java_com_blocklauncher_app_NativeRuntimeBridge_nativeRuntimeFiles(
                 break;
             }
         }
-        if (found && validElf) {
+        const bool jliEntryPoint = found && validElf && std::string(library.name) == "libjli.so" ? has_exported_symbol(root + "/" + foundPath, "JLI_Launch") : true;
+        if (found && validElf && jliEntryPoint) {
             result += "[OK] ";
             result += library.name;
             result += " • ";
