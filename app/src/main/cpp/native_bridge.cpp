@@ -442,13 +442,6 @@ Java_com_blocklauncher_app_NativeRuntimeBridge_nativeLaunchJavaVersion(
         for (auto it = handles.rbegin(); it != handles.rend(); ++it) dlclose(*it);
         return env->NewStringUTF("ОШИБКА • Не удалось открыть файл вывода JLI в cache каталоге.");
     }
-    FILE* capture = fdopen(dup(capture_fd), "w+");
-    if (capture == nullptr) {
-        close(capture_fd);
-        unlink(output_path.c_str());
-        for (auto it = handles.rbegin(); it != handles.rend(); ++it) dlclose(*it);
-        return env->NewStringUTF("ОШИБКА • Не удалось подготовить файл вывода JLI.");
-    }
     fflush(stdout);
     fflush(stderr);
     const int saved_out = dup(STDOUT_FILENO);
@@ -458,23 +451,22 @@ Java_com_blocklauncher_app_NativeRuntimeBridge_nativeLaunchJavaVersion(
     const bool redirected = out_redirected && err_redirected;
     int result = -1;
     if (redirected) {
-        std::string executable = root + "/bin/java";
+        const std::string executable = root + "/bin/java";
+        std::vector<char> executable_arg(executable.begin(), executable.end());
+        executable_arg.push_back('\0');
         char arg1[] = "-version";
-        char* argv[] = {const_cast<char*>(executable.c_str()), arg1, nullptr};
+        char* argv[] = {executable_arg.data(), arg1, nullptr};
         result = launch(2, argv, 0, nullptr, 0, nullptr,
                         version.c_str(), version.c_str(),
                         "java", "java", 0, 1, 0, 0);
         fflush(stdout);
         fflush(stderr);
-        dup2(saved_out, STDOUT_FILENO);
-        dup2(saved_err, STDERR_FILENO);
     }
     if (out_redirected) dup2(saved_out, STDOUT_FILENO);
     if (err_redirected) dup2(saved_err, STDERR_FILENO);
     if (saved_out >= 0) close(saved_out);
     if (saved_err >= 0) close(saved_err);
     const std::string output = redirected ? read_fd_output(capture_fd) : "";
-    fclose(capture);
     close(capture_fd);
     unlink(output_path.c_str());
     for (auto it = handles.rbegin(); it != handles.rend(); ++it) dlclose(*it);
