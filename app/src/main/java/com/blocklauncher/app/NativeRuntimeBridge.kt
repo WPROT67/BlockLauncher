@@ -1,10 +1,9 @@
 package com.blocklauncher.app
 
 /**
- * Minimal JNI smoke-test bridge.
+ * JNI bridge for Android runtime diagnostics and the isolated native JLI probe.
  *
- * This deliberately does not start a JVM yet. It verifies that the app's own
- * Android NDK library can be loaded and called from Kotlin.
+ * JLI is invoked only by the dedicated :jvm_probe service process.
  */
 object NativeRuntimeBridge {
     fun diagnostics(): String = runCatching {
