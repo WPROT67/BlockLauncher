@@ -33,7 +33,7 @@ class JvmProbeService : Service() {
                 data = Bundle().apply {
                     putString(
                         KEY_RESULT,
-                        "Отдельный процесс • PID ${Process.myPid()}\\n$diagnostic"
+                        "Отдельный процесс • PID ${Process.myPid()}\n$diagnostic"
                     )
                 }
             }
