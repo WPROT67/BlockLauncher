@@ -55,28 +55,6 @@ class JvmProbeService : Service() {
     }
 
     /**
-     * Calls the OpenJDK JLI entry point from native code. This runs only
-     * `java -version` in the dedicated :jvm_probe app process; it does not
-     * launch Minecraft or create a child executable with ProcessBuilder.
-     */
-    private fun probeNativeJavaVersion(root: File): String {
-        val launcher = File(root, "bin/java")
-        if (!launcher.isFile) return "ОШИБКА • bin/java отсутствует."
-        val release = File(root, "release")
-        if (!release.isFile) return "ОШИБКА • отсутствует release metadata."
-        val version = Regex("""JAVA_VERSION="([^"]+)"""")
-            .find(runCatching { release.readText(Charsets.UTF_8) }.getOrDefault(""))
-            ?.groupValues?.get(1)
-            ?: return "ОШИБКА • JAVA_VERSION не найдена в release metadata."
-        val outputFile = File(cacheDir, "java-version-output.txt")
-        return NativeRuntimeBridge.launchJavaVersion(
-            root.absolutePath,
-            version,
-            outputFile.absolutePath
-        )
-    }
-
-    /**
      * Executes the runtime's own java launcher as a child process.
      * A native crash in the launcher is therefore contained to that child,
      * rather than taking down this diagnostic service or the UI process.
@@ -119,13 +97,9 @@ class JvmProbeService : Service() {
                 val result = "Код завершения: ${process.exitValue()}."
                 when {
                     process.exitValue() == 0 ->
-                        "УСПЕХ • Дочерний процесс bin/java -version завершился.
-$output
-$result"
+                        "УСПЕХ • Дочерний процесс bin/java -version завершился.\\n$output\\n$result"
                     output.isNotBlank() ->
-                        "ОШИБКА • bin/java завершилась с ненулевым кодом.
-$output
-$result"
+                        "ОШИБКА • bin/java завершилась с ненулевым кодом.\\n$output\\n$result"
                     else ->
                         "ОШИБКА • bin/java завершилась с кодом ${process.exitValue()} без вывода."
                 }
