@@ -39,8 +39,8 @@ class JvmProbeService : Service() {
             }
             val runtimeRoot = runtimePath?.takeIf { it.isNotBlank() }?.let(::File)
             val bootstrap = runtimeRoot?.let(::inspectBootstrapFiles).orEmpty()
-            val javaVersion =
-                "БЕЗОПАСНЫЙ РЕЖИМ • Вызов JLI_Launch временно отключён до подтверждения стабильного запуска диагностического процесса."
+            val javaVersion = runtimeRoot?.let(::probeNativeJavaVersion)
+                ?: "Проверка java -version пропущена: каталог Runtime не передан."
             val response = Message.obtain(null, MSG_RESULT).apply {
                 data = Bundle().apply {
                     putString(
