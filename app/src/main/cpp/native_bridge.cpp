@@ -446,12 +446,12 @@ Java_com_blocklauncher_app_NativeRuntimeBridge_nativeLaunchJavaVersion(
     const bool redirected = out_redirected && err_redirected;
     int result = -1;
     if (redirected) {
-        char arg0[] = "java";
+        std::string executable = root + "/bin/java";
         char arg1[] = "-version";
-        char* argv[] = {arg0, arg1, nullptr};
+        char* argv[] = {const_cast<char*>(executable.c_str()), arg1, nullptr};
         result = launch(2, argv, 0, nullptr, 0, nullptr,
                         version.c_str(), version.c_str(),
-                        arg0, arg0, 0, 1, 0, 0);
+                        "java", "java", 0, 1, 0, 0);
         fflush(stdout);
         fflush(stderr);
         dup2(saved_out, STDOUT_FILENO);
