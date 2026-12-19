@@ -100,6 +100,8 @@ private fun BlockLauncherScreen() {
     var runtimeDownloading by remember { mutableStateOf(false) }
     var runtimeDownloadProgress by remember { mutableStateOf(0f) }
     var runtimeDiagnostic by remember { mutableStateOf<AndroidRuntimeInfo?>(null) }
+    var jliProbeRunning by remember { mutableStateOf(false) }
+    var jliProbeResult by remember { mutableStateOf<String?>(null) }
     val scope = rememberCoroutineScope()
 
     fun saveVersions() {
@@ -362,6 +364,35 @@ private fun BlockLauncherScreen() {
                                 if (runtimeDiagnostic?.installed == true) {
                                     Text(
                                         NativeRuntimeBridge.runtimeFilesDiagnostics(runtimeDiagnostic!!.runtimeDirectory.canonicalPath),
+                                        color = Color(0xFFB7C9BA), fontSize = 11.sp
+                                    )
+                                }
+                                if (runtimeDiagnostic?.installed == true) {
+                                    Button(
+                                        onClick = {
+                                            val runtimePath = runtimeDiagnostic!!.runtimeDirectory.canonicalPath
+                                            scope.launch {
+                                                jliProbeRunning = true
+                                                jliProbeResult = null
+                                                try {
+                                                    jliProbeResult = withContext(Dispatchers.IO) {
+                                                        NativeRuntimeBridge.probeJli(runtimePath)
+                                                    }
+                                                } finally {
+                                                    jliProbeRunning = false
+                                                }
+                                            }
+                                        },
+                                        enabled = !jliProbeRunning,
+                                        colors = ButtonDefaults.buttonColors(containerColor = Color(0xFF34463A))
+                                    ) {
+                                        Text(if (jliProbeRunning) "Проверяю Android linker..." else "Проверить загрузку libjli.so")
+                                    }
+                                    jliProbeResult?.let {
+                                        Text(it, color = if (it.startsWith("УСПЕХ")) Color(0xFF9FE0A5) else Color(0xFFFFC078), fontSize = 11.sp)
+                                    }
+                                    Text(
+                                        "Тест реально вызывает dlopen/dlsym, но не вызывает JLI_Launch и не запускает JVM.",
                                         color = Color(0xFFB7C9BA), fontSize = 11.sp
                                     )
                                 }
