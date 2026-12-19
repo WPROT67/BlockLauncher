@@ -435,7 +435,8 @@ private fun BlockLauncherScreen() {
                                                 isolatedProbeResult = response.data.getString(JvmProbeService.KEY_RESULT)
                                                     ?: "Отдельный процесс не вернул результат."
                                                 isolatedProbeRunning = false
-                                                runCatching { context.unbindService(connection) }
+                                                runCatching { appContext.unbindService(connection) }
+                                                if (serviceStarted) runCatching { appContext.stopService(serviceIntent) }
                                                 true
                                             })
                                             connection = object : ServiceConnection {
@@ -452,7 +453,8 @@ private fun BlockLauncherScreen() {
                                                     }.onFailure { error ->
                                                         isolatedProbeResult = "Не удалось отправить запрос JVM-процессу: ${error.message}"
                                                         isolatedProbeRunning = false
-                                                        runCatching { context.unbindService(this) }
+                                                        runCatching { appContext.unbindService(this) }
+                                                    if (serviceStarted) runCatching { appContext.stopService(serviceIntent) }
                                                     }
                                                 }
 
@@ -479,8 +481,14 @@ private fun BlockLauncherScreen() {
                                                     "сервис не найден PackageManager: ${error.javaClass.simpleName}: ${error.message}"
                                                 }
                                             )
+                                            val appContext = context.applicationContext
+                                            var serviceStarted = false
+                                            val startResult = runCatching {
+                                                appContext.startService(serviceIntent)
+                                            }
+                                            serviceStarted = startResult.getOrNull() != null
                                             val boundResult = runCatching {
-                                                context.bindService(
+                                                appContext.bindService(
                                                     serviceIntent,
                                                     connection,
                                                     Context.BIND_AUTO_CREATE
@@ -488,16 +496,28 @@ private fun BlockLauncherScreen() {
                                             }
                                             val bound = boundResult.getOrDefault(false)
                                             if (!bound) {
+                                                if (serviceStarted) {
+                                                    runCatching { appContext.stopService(serviceIntent) }
+                                                }
                                                 isolatedProbeRunning = false
                                                 val resolveState = if (resolution == null) {
                                                     "resolveService=null"
                                                 } else {
                                                     "resolveService=${resolution.serviceInfo?.name ?: "без имени"}"
                                                 }
+                                                val startState = startResult.fold(
+                                                    onSuccess = { component ->
+                                                        if (component == null) "startService вернул null"
+                                                        else "startService запустил ${component.className}"
+                                                    },
+                                                    onFailure = { error ->
+                                                        "startService: ${error.javaClass.simpleName}: ${error.message}"
+                                                    }
+                                                )
                                                 val bindError = boundResult.exceptionOrNull()?.let {
-                                                    " Ошибка: ${it.javaClass.simpleName}: ${it.message}"
+                                                    " Ошибка bindService: ${it.javaClass.simpleName}: ${it.message}"
                                                 }.orEmpty()
-                                                isolatedProbeResult = "Не удалось подключить JVM-сервис: $serviceState; $resolveState.$bindError"
+                                                isolatedProbeResult = "Не удалось подключить JVM-сервис: $serviceState; $resolveState; $startState.$bindError"
                                             }
                                         },
                                         enabled = !isolatedProbeRunning && runtimeDiagnostic?.installed == true,
