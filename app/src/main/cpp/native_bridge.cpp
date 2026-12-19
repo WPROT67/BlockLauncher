@@ -182,3 +182,74 @@ Java_com_blocklauncher_app_NativeRuntimeBridge_nativeProbeJli(
             "УСПЕХ: Android linker загрузил libjli.so и разрешил JLI_Launch. "
             "Библиотека закрыта; JVM и Minecraft не запускались.");
 }
+
+
+extern "C"
+JNIEXPORT jstring JNICALL
+Java_com_blocklauncher_app_NativeRuntimeBridge_nativeProbeJvm(
+        JNIEnv* env,
+        jobject /* thiz */,
+        jstring runtime_directory) {
+    if (runtime_directory == nullptr) {
+        return env->NewStringUTF("Каталог Runtime не передан.");
+    }
+    const char* raw_path = env->GetStringUTFChars(runtime_directory, nullptr);
+    if (raw_path == nullptr) {
+        return env->NewStringUTF("Не удалось прочитать путь Runtime.");
+    }
+    const std::string root(raw_path);
+    env->ReleaseStringUTFChars(runtime_directory, raw_path);
+
+    const std::string jli_path = root + "/lib/libjli.so";
+    dlerror();
+    void* jli_handle = dlopen(jli_path.c_str(), RTLD_NOW | RTLD_GLOBAL);
+    if (jli_handle == nullptr) {
+        const char* error = dlerror();
+        return env->NewStringUTF((std::string("Не удалось предварительно загрузить libjli.so: ") +
+                (error != nullptr ? error : "неизвестная ошибка")).c_str());
+    }
+
+    const std::vector<std::string> candidates = {
+        root + "/lib/server/libjvm.so",
+        root + "/lib/aarch64/server/libjvm.so",
+        root + "/lib/arm/server/libjvm.so",
+        root + "/lib/amd64/server/libjvm.so",
+        root + "/lib/i386/server/libjvm.so"
+    };
+    std::string jvm_path;
+    for (const auto& candidate : candidates) {
+        struct stat info {};
+        if (stat(candidate.c_str(), &info) == 0 && S_ISREG(info.st_mode)) {
+            jvm_path = candidate;
+            break;
+        }
+    }
+    if (jvm_path.empty()) {
+        dlclose(jli_handle);
+        return env->NewStringUTF("libjli.so загрузилась, но путь к libjvm.so не найден.");
+    }
+
+    dlerror();
+    void* jvm_handle = dlopen(jvm_path.c_str(), RTLD_NOW | RTLD_LOCAL);
+    if (jvm_handle == nullptr) {
+        const char* error = dlerror();
+        const std::string message = std::string("Android linker не смог загрузить libjvm.so: ") +
+                (error != nullptr ? error : "неизвестная ошибка");
+        dlclose(jli_handle);
+        return env->NewStringUTF(message.c_str());
+    }
+
+    dlerror();
+    void* create_vm = dlsym(jvm_handle, "JNI_CreateJavaVM");
+    const char* symbol_error = dlerror();
+    const bool found = create_vm != nullptr && symbol_error == nullptr;
+    dlclose(jvm_handle);
+    dlclose(jli_handle);
+
+    if (!found) {
+        return env->NewStringUTF("libjvm.so загрузилась, но JNI_CreateJavaVM не удалось разрешить.");
+    }
+    return env->NewStringUTF(
+            "УСПЕХ: libjli.so и libjvm.so загружены Android linker; JNI_CreateJavaVM найден. "
+            "Функция не вызывалась, JVM и Minecraft не запускались.");
+}
