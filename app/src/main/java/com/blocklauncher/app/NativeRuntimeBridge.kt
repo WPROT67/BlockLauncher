@@ -28,6 +28,14 @@ object NativeRuntimeBridge {
         "Проверка загрузки libjli.so завершилась ошибкой: ${error.message ?: error.javaClass.simpleName}"
     }
 
+    fun probeJvm(runtimeDirectory: String): String = runCatching {
+        System.loadLibrary("blocklauncher")
+        nativeProbeJvm(runtimeDirectory)
+    }.getOrElse { error ->
+        "Проверка загрузки libjvm.so завершилась ошибкой: ${error.message ?: error.javaClass.simpleName}"
+    }
+
+    private external fun nativeProbeJvm(runtimeDirectory: String): String
     private external fun nativeProbeJli(runtimeDirectory: String): String
     private external fun nativeBridgeInfo(): String
     private external fun nativeRuntimeFiles(runtimeDirectory: String): String
