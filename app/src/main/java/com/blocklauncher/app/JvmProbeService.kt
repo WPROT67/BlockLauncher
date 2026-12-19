@@ -39,8 +39,8 @@ class JvmProbeService : Service() {
             }
             val runtimeRoot = runtimePath?.takeIf { it.isNotBlank() }?.let(::File)
             val bootstrap = runtimeRoot?.let(::inspectBootstrapFiles).orEmpty()
-            val javaVersion = runtimeRoot?.let(::probeNativeJavaVersion)
-                ?: "Проверка java -version пропущена: каталог Runtime не передан."
+            val javaVersion =
+                "JLI_Launch временно приостановлен: предыдущая попытка завершилась аварийным состоянием процесса Android (process is bad). JVM не запускалась."
             val response = Message.obtain(null, MSG_RESULT).apply {
                 data = Bundle().apply {
                     putString(
