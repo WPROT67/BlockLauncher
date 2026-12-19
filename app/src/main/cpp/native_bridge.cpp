@@ -1,6 +1,7 @@
 #include <jni.h>
 #include <cstdint>
 #include <cstring>
+#include <dlfcn.h>
 #include <iterator>
 #include <fstream>
 #include <string>
@@ -141,4 +142,43 @@ Java_com_blocklauncher_app_NativeRuntimeBridge_nativeRuntimeFiles(
     result += "Обязательных проблем: " + std::to_string(missingRequired) + ".\n";
     result += "Это статическая проверка файлов. Библиотеки не загружались; JVM не запускалась.";
     return env->NewStringUTF(result.c_str());
+}
+
+extern "C"
+JNIEXPORT jstring JNICALL
+Java_com_blocklauncher_app_NativeRuntimeBridge_nativeProbeJli(
+        JNIEnv* env,
+        jobject /* thiz */,
+        jstring runtime_directory) {
+    if (runtime_directory == nullptr) {
+        return env->NewStringUTF("Каталог Runtime не передан.");
+    }
+    const char* raw_path = env->GetStringUTFChars(runtime_directory, nullptr);
+    if (raw_path == nullptr) {
+        return env->NewStringUTF("Не удалось прочитать путь Runtime.");
+    }
+    const std::string library_path = std::string(raw_path) + "/lib/libjli.so";
+    env->ReleaseStringUTFChars(runtime_directory, raw_path);
+
+    dlerror();
+    void* handle = dlopen(library_path.c_str(), RTLD_NOW | RTLD_LOCAL);
+    if (handle == nullptr) {
+        const char* error = dlerror();
+        const std::string message = std::string("Android linker не смог загрузить libjli.so: ") +
+                (error != nullptr ? error : "неизвестная ошибка");
+        return env->NewStringUTF(message.c_str());
+    }
+
+    dlerror();
+    void* entry = dlsym(handle, "JLI_Launch");
+    const char* symbol_error = dlerror();
+    const bool found = entry != nullptr && symbol_error == nullptr;
+    dlclose(handle);
+
+    if (!found) {
+        return env->NewStringUTF("libjli.so загрузилась, но JLI_Launch не удалось разрешить.");
+    }
+    return env->NewStringUTF(
+            "УСПЕХ: Android linker загрузил libjli.so и разрешил JLI_Launch. "
+            "Библиотека закрыта; JVM и Minecraft не запускались.");
 }
