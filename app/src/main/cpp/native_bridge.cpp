@@ -256,42 +256,69 @@ Java_com_blocklauncher_app_NativeRuntimeBridge_nativeProbeJvm(
     const std::string root(raw_path);
     env->ReleaseStringUTFChars(runtime_directory, raw_path);
 
-    const std::string jli_path = root + "/lib/libjli.so";
-    dlerror();
-    void* jli_handle = dlopen(jli_path.c_str(), RTLD_NOW | RTLD_GLOBAL);
-    if (jli_handle == nullptr) {
-        const char* error = dlerror();
-        return env->NewStringUTF((std::string("Не удалось предварительно загрузить libjli.so: ") +
-                (error != nullptr ? error : "неизвестная ошибка")).c_str());
-    }
+    // Follow the Android OpenJDK bootstrap order: JLI, JVM, then core
+    // runtime libraries. Keep every handle alive until symbol resolution ends.
+    std::vector<void*> handles;
+    auto close_handles = [&handles]() {
+        for (auto it = handles.rbegin(); it != handles.rend(); ++it) {
+            if (*it != nullptr) dlclose(*it);
+        }
+        handles.clear();
+    };
+    auto load_library = [&root, &handles](const std::string& relative,
+                                          const std::string& label) -> std::string {
+        const std::string full_path = root + "/" + relative;
+        dlerror();
+        void* handle = dlopen(full_path.c_str(), RTLD_NOW | RTLD_GLOBAL);
+        if (handle == nullptr) {
+            const char* error = dlerror();
+            return "Не удалось загрузить " + label + " (" + relative + "): " +
+                    (error != nullptr ? error : "неизвестная ошибка");
+        }
+        handles.push_back(handle);
+        return {};
+    };
+
+    std::string error = load_library("lib/libjli.so", "libjli.so");
+    if (!error.empty()) return env->NewStringUTF(error.c_str());
 
     const std::string jvm_path = find_jvm_library(root);
     if (jvm_path.empty()) {
-        dlclose(jli_handle);
-        return env->NewStringUTF("libjli.so загрузилась, но путь к libjvm.so не найден.");
+        close_handles();
+        return env->NewStringUTF("libjli.so загружена, но libjvm.so не найдена.");
+    }
+    const std::string relative_jvm = jvm_path.compare(0, root.size() + 1, root + "/") == 0
+            ? jvm_path.substr(root.size() + 1) : jvm_path;
+    error = load_library(relative_jvm, "libjvm.so");
+    if (!error.empty()) {
+        close_handles();
+        return env->NewStringUTF(error.c_str());
+    }
+
+    const std::vector<std::pair<std::string, std::string>> support_libraries = {
+        {"lib/libverify.so", "libverify.so"},
+        {"lib/libjava.so", "libjava.so"},
+        {"lib/libnet.so", "libnet.so"},
+        {"lib/libnio.so", "libnio.so"}
+    };
+    for (const auto& library : support_libraries) {
+        error = load_library(library.first, library.second);
+        if (!error.empty()) {
+            close_handles();
+            return env->NewStringUTF(error.c_str());
+        }
     }
 
     dlerror();
-    void* jvm_handle = dlopen(jvm_path.c_str(), RTLD_NOW | RTLD_LOCAL);
-    if (jvm_handle == nullptr) {
-        const char* error = dlerror();
-        const std::string message = std::string("Android linker не смог загрузить libjvm.so: ") +
-                (error != nullptr ? error : "неизвестная ошибка");
-        dlclose(jli_handle);
-        return env->NewStringUTF(message.c_str());
-    }
-
-    dlerror();
-    void* create_vm = dlsym(jvm_handle, "JNI_CreateJavaVM");
+    void* create_vm = dlsym(handles[1], "JNI_CreateJavaVM");
     const char* symbol_error = dlerror();
     const bool found = create_vm != nullptr && symbol_error == nullptr;
-    dlclose(jvm_handle);
-    dlclose(jli_handle);
+    close_handles();
 
     if (!found) {
-        return env->NewStringUTF("libjvm.so загрузилась, но JNI_CreateJavaVM не удалось разрешить.");
+        return env->NewStringUTF("Основные библиотеки Runtime загрузились, но JNI_CreateJavaVM не найден.");
     }
     return env->NewStringUTF(
-            "УСПЕХ: libjli.so и libjvm.so загружены Android linker; JNI_CreateJavaVM найден. "
-            "Функция не вызывалась, JVM и Minecraft не запускались.");
+            "УСПЕХ: загружены libjli.so, libjvm.so, libverify.so, libjava.so, libnet.so и libnio.so; "
+            "JNI_CreateJavaVM найден. Функция не вызывалась, JVM и Minecraft не запускались.");
 }
