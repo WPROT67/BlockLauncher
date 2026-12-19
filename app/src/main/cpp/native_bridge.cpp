@@ -341,6 +341,7 @@ Java_com_blocklauncher_app_NativeRuntimeBridge_nativeProbeJvm(
 
 #include <algorithm>
 #include <cstdio>
+#include <fcntl.h>
 #include <cstdlib>
 #include <cerrno>
 #include <unistd.h>
@@ -368,21 +369,26 @@ std::string read_fd_output(int fd) {
 extern "C"
 JNIEXPORT jstring JNICALL
 Java_com_blocklauncher_app_NativeRuntimeBridge_nativeLaunchJavaVersion(
-        JNIEnv* env, jobject /* thiz */, jstring runtime_directory, jstring java_version) {
-    if (runtime_directory == nullptr || java_version == nullptr) {
+        JNIEnv* env, jobject /* thiz */, jstring runtime_directory, jstring java_version,
+        jstring output_file_path) {
+    if (runtime_directory == nullptr || java_version == nullptr || output_file_path == nullptr) {
         return env->NewStringUTF("ОШИБКА • Не передан путь Runtime или версия Java.");
     }
     const char* raw_root = env->GetStringUTFChars(runtime_directory, nullptr);
     const char* raw_version = env->GetStringUTFChars(java_version, nullptr);
-    if (raw_root == nullptr || raw_version == nullptr) {
+    const char* raw_output = env->GetStringUTFChars(output_file_path, nullptr);
+    if (raw_root == nullptr || raw_version == nullptr || raw_output == nullptr) {
         if (raw_root != nullptr) env->ReleaseStringUTFChars(runtime_directory, raw_root);
         if (raw_version != nullptr) env->ReleaseStringUTFChars(java_version, raw_version);
+        if (raw_output != nullptr) env->ReleaseStringUTFChars(output_file_path, raw_output);
         return env->NewStringUTF("ОШИБКА • Не удалось прочитать параметры запуска.");
     }
     const std::string root(raw_root);
     const std::string version(raw_version);
+    const std::string output_path(raw_output);
     env->ReleaseStringUTFChars(runtime_directory, raw_root);
     env->ReleaseStringUTFChars(java_version, raw_version);
+    env->ReleaseStringUTFChars(output_file_path, raw_output);
 
     const std::string lib_dir = root + "/lib";
     const std::string jli_dir = root + "/lib/jli";
@@ -431,16 +437,22 @@ Java_com_blocklauncher_app_NativeRuntimeBridge_nativeLaunchJavaVersion(
 
     // JLI writes the version banner to stderr. Capture it without leaking
     // output into the Android UI process; this service runs in :jvm_probe.
-    FILE* capture = tmpfile();
-    if (capture == nullptr) {
+    const int capture_fd = open(output_path.c_str(), O_CREAT | O_TRUNC | O_RDWR | O_CLOEXEC, 0600);
+    if (capture_fd < 0) {
         for (auto it = handles.rbegin(); it != handles.rend(); ++it) dlclose(*it);
-        return env->NewStringUTF("ОШИБКА • Не удалось создать буфер вывода JLI.");
+        return env->NewStringUTF("ОШИБКА • Не удалось открыть файл вывода JLI в cache каталоге.");
+    }
+    FILE* capture = fdopen(dup(capture_fd), "w+");
+    if (capture == nullptr) {
+        close(capture_fd);
+        unlink(output_path.c_str());
+        for (auto it = handles.rbegin(); it != handles.rend(); ++it) dlclose(*it);
+        return env->NewStringUTF("ОШИБКА • Не удалось подготовить файл вывода JLI.");
     }
     fflush(stdout);
     fflush(stderr);
     const int saved_out = dup(STDOUT_FILENO);
     const int saved_err = dup(STDERR_FILENO);
-    const int capture_fd = fileno(capture);
     const bool out_redirected = saved_out >= 0 && dup2(capture_fd, STDOUT_FILENO) >= 0;
     const bool err_redirected = saved_err >= 0 && dup2(capture_fd, STDERR_FILENO) >= 0;
     const bool redirected = out_redirected && err_redirected;
@@ -463,6 +475,8 @@ Java_com_blocklauncher_app_NativeRuntimeBridge_nativeLaunchJavaVersion(
     if (saved_err >= 0) close(saved_err);
     const std::string output = redirected ? read_fd_output(capture_fd) : "";
     fclose(capture);
+    close(capture_fd);
+    unlink(output_path.c_str());
     for (auto it = handles.rbegin(); it != handles.rend(); ++it) dlclose(*it);
 
     std::string response;
