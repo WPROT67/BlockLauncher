@@ -8,6 +8,10 @@
         android:roundIcon="@mipmap/ic_launcher"
         android:supportsRtl="true"
         android:theme="@android:style/Theme.Material.NoActionBar">
+        <service
+            android:name=".JvmProbeService"
+            android:exported="false"
+            android:process=":jvm_probe" />
         <activity
             android:name=".MainActivity"
             android:exported="true">
