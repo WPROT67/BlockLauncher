@@ -156,7 +156,19 @@ Java_com_blocklauncher_app_NativeRuntimeBridge_nativeRuntimeFiles(
         bool found = false;
         bool validElf = false;
         std::string foundPath;
-        for (const auto& relative : library.paths) {
+        std::vector<std::string> candidatePaths = library.paths;
+        if (std::string(library.name) == "libjvm.so") {
+            // Match the recursive discovery used by the runtime linker probe.
+            // Some Android JRE archives place libjvm.so below a nested server directory.
+            candidatePaths.clear();
+            const std::string discovered = find_jvm_library(root);
+            if (!discovered.empty() && discovered.size() > root.size() + 1 &&
+                discovered.compare(0, root.size(), root) == 0 &&
+                discovered[root.size()] == '/') {
+                candidatePaths.push_back(discovered.substr(root.size() + 1));
+            }
+        }
+        for (const auto& relative : candidatePaths) {
             const std::string fullPath = root + "/" + relative;
             struct stat info {};
             if (stat(fullPath.c_str(), &info) == 0 && S_ISREG(info.st_mode)) {
