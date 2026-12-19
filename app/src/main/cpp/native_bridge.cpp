@@ -2,6 +2,7 @@
 #include <cstdint>
 #include <cstring>
 #include <dlfcn.h>
+#include <dirent.h>
 #include <iterator>
 #include <fstream>
 #include <string>
@@ -9,6 +10,48 @@
 #include <vector>
 
 namespace {
+std::string find_jvm_library(const std::string& root) {
+    const std::vector<std::string> known = {
+        root + "/lib/server/libjvm.so",
+        root + "/lib/aarch64/server/libjvm.so",
+        root + "/lib/arm/server/libjvm.so",
+        root + "/lib/amd64/server/libjvm.so",
+        root + "/lib/i386/server/libjvm.so"
+    };
+    for (const auto& path : known) {
+        struct stat info {};
+        if (stat(path.c_str(), &info) == 0 && S_ISREG(info.st_mode)) return path;
+    }
+
+    // Some Android JRE archives nest the server directory differently.
+    // Walk real directories only (do not follow symlinked directories), with
+    // bounded depth and entry count to keep this diagnostic predictable.
+    std::vector<std::pair<std::string, int>> pending = {{root, 0}};
+    size_t visited = 0;
+    while (!pending.empty() && visited < 10000) {
+        auto current = pending.back();
+        pending.pop_back();
+        DIR* directory = opendir(current.first.c_str());
+        if (directory == nullptr) continue;
+        while (dirent* entry = readdir(directory)) {
+            if (++visited >= 10000) break;
+            const std::string name(entry->d_name);
+            if (name == "." || name == "..") continue;
+            const std::string path = current.first + "/" + name;
+            struct stat info {};
+            if (lstat(path.c_str(), &info) != 0) continue;
+            if (S_ISREG(info.st_mode) && name == "libjvm.so") {
+                closedir(directory);
+                return path;
+            }
+            if (S_ISDIR(info.st_mode) && current.second < 8) {
+                pending.emplace_back(path, current.second + 1);
+            }
+        }
+        closedir(directory);
+    }
+    return {};
+}
 const char* device_abi() {
 #if defined(__aarch64__)
     return "arm64-v8a";
@@ -209,21 +252,7 @@ Java_com_blocklauncher_app_NativeRuntimeBridge_nativeProbeJvm(
                 (error != nullptr ? error : "неизвестная ошибка")).c_str());
     }
 
-    const std::vector<std::string> candidates = {
-        root + "/lib/server/libjvm.so",
-        root + "/lib/aarch64/server/libjvm.so",
-        root + "/lib/arm/server/libjvm.so",
-        root + "/lib/amd64/server/libjvm.so",
-        root + "/lib/i386/server/libjvm.so"
-    };
-    std::string jvm_path;
-    for (const auto& candidate : candidates) {
-        struct stat info {};
-        if (stat(candidate.c_str(), &info) == 0 && S_ISREG(info.st_mode)) {
-            jvm_path = candidate;
-            break;
-        }
-    }
+    const std::string jvm_path = find_jvm_library(root);
     if (jvm_path.empty()) {
         dlclose(jli_handle);
         return env->NewStringUTF("libjli.so загрузилась, но путь к libjvm.so не найден.");
