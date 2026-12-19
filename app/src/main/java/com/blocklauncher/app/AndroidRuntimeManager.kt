@@ -76,7 +76,7 @@ object AndroidRuntimeManager {
             )
         }.getOrElse {
             AndroidRuntimeInfo(abi, javaMajor, directory, false,
-                "Не удалось проверить Runtime: \${it.message ?: "ошибка метаданных"}")
+                "Не удалось проверить Runtime: ${it.message ?: "ошибка метаданных"}")
         }
     }
 
@@ -123,7 +123,7 @@ object AndroidRuntimeManager {
                 "x86_64" -> listOf("amd64", "x86_64")
                 else -> listOf("i386", "x86")
             }
-            val osArch = Regex("OS_ARCH=\\"([^\\"]+)\\"").find(release)?.groupValues?.get(1)
+            val osArch = Regex("""OS_ARCH="([^"]+)"""").find(release)?.groupValues?.get(1)
             check(osArch != null && expectedArch.any { osArch.contains(it, ignoreCase = true) }) {
                 "Архитектура Runtime ($osArch) не совпадает с устройством ($abi)."
             }
@@ -171,7 +171,7 @@ object AndroidRuntimeManager {
         }
         try {
             check(connection.responseCode == HttpURLConnection.HTTP_OK) {
-                "GitHub не вернул каталог Java Runtime (HTTP \${connection.responseCode})."
+                "GitHub не вернул каталог Java Runtime (HTTP ${connection.responseCode})."
             }
             val release = JSONObject(connection.inputStream.bufferedReader().use { it.readText() })
             val assets = release.getJSONArray("assets")
@@ -212,7 +212,7 @@ object AndroidRuntimeManager {
         val digest = MessageDigest.getInstance("SHA-256")
         try {
             check(connection.responseCode == HttpURLConnection.HTTP_OK) {
-                "Не удалось скачать Java Runtime (HTTP \${connection.responseCode})."
+                "Не удалось скачать Java Runtime (HTTP ${connection.responseCode})."
             }
             var received = 0L
             var lastReported = 0L
@@ -300,7 +300,7 @@ object AndroidRuntimeManager {
     }
 
     private fun parseJavaMajor(release: String): Int {
-        val value = Regex("JAVA_VERSION=\\"([^\\"]+)\\"").find(release)?.groupValues?.get(1)
+        val value = Regex("""JAVA_VERSION="([^"]+)"""").find(release)?.groupValues?.get(1)
             ?: error("В release metadata отсутствует JAVA_VERSION.")
         return if (value.startsWith("1.")) value.split('.').getOrNull(1)?.toIntOrNull()
             ?: error("Не удалось определить Java major.")
