@@ -23,9 +23,7 @@ jobs:
       - name: Set up Android SDK and NDK
         uses: android-actions/setup-android@v3
         with:
-          packages: |
-            ndk;27.2.12479018
-            cmake;3.22.1
+          packages: ndk;27.2.12479018 cmake;3.22.1
 
       - name: Set up Gradle
         uses: gradle/actions/setup-gradle@v4
