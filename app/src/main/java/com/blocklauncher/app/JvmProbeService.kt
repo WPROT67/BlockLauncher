@@ -42,9 +42,9 @@ class JvmProbeService : Service() {
             val runtimeRoot = runtimePath?.takeIf { it.isNotBlank() }?.let(::File)
             val bootstrap = runtimeRoot?.let(::inspectBootstrapFiles).orEmpty()
             val javaVersion = if (runtimeRoot != null) {
-                "БЕЗОПАСНЫЙ РЕЖИМ • JLI_Launch пока не вызывается. Предыдущий эксперимент с запуском Java завершился аварийным состоянием процесса Android; сначала требуется отдельный проверенный bootstrap."
+                runJavaVersion(runtimeRoot)
             } else {
-                "Проверка JLI пропущена: каталог Runtime не передан."
+                "Проверка Java пропущена: каталог Runtime не передан."
             }
             val response = Message.obtain(null, MSG_RESULT).apply {
                 data = Bundle().apply {
@@ -57,6 +57,69 @@ class JvmProbeService : Service() {
             runCatching { request.replyTo?.send(response) }
             true
         })
+    }
+
+    /**
+     * Starts the Android OpenJDK launcher as a child OS process.
+     * This avoids loading a second JVM into the Android ART service process.
+     * A failed exec or child crash is reported without taking down the UI process.
+     */
+    private fun runJavaVersion(root: File): String {
+        val launcher = File(root, "bin/java")
+        if (!launcher.isFile || !launcher.canExecute()) {
+            return "ОШИБКА • bin/java отсутствует или не разрешён для исполнения."
+        }
+
+        val outputFile = File(cacheDir, "java-version-output.txt")
+        val lib = File(root, "lib")
+        val libraryDirs = listOf(File(lib, "jli"), File(lib, "server"), lib)
+            .filter { it.isDirectory }
+            .joinToString(":") { it.absolutePath }
+        val previousLibraryPath = System.getenv("LD_LIBRARY_PATH").orEmpty()
+        val processBuilder = ProcessBuilder(launcher.absolutePath, "-version")
+            .directory(root)
+            .redirectErrorStream(true)
+            .redirectOutput(outputFile)
+
+        processBuilder.environment().apply {
+            put("JAVA_HOME", root.absolutePath)
+            if (libraryDirs.isNotEmpty()) {
+                put("LD_LIBRARY_PATH", listOf(libraryDirs, previousLibraryPath)
+                    .filter { it.isNotBlank() }.joinToString(":"))
+            }
+        }
+
+        return try {
+            outputFile.delete()
+            val process = processBuilder.start()
+            val finished = process.waitFor(20, java.util.concurrent.TimeUnit.SECONDS)
+            if (!finished) {
+                process.destroyForcibly()
+                process.waitFor(2, java.util.concurrent.TimeUnit.SECONDS)
+                "ОШИБКА • Java -version не завершилась за 20 секунд; дочерний процесс остановлен."
+            } else {
+                val output = if (outputFile.isFile) {
+                    outputFile.inputStream().bufferedReader(Charsets.UTF_8).use { it.readText() }
+                        .take(16 * 1024).trim()
+                } else ""
+                val exitCode = process.exitValue()
+                if (exitCode == 0) {
+                    "УСПЕХ • отдельный native-процесс выполнил bin/java -version (код 0)." +
+                        if (output.isNotBlank()) "\n$output" else ""
+                } else {
+                    "ОШИБКА • дочерний Java-процесс завершился с кодом $exitCode." +
+                        if (output.isNotBlank()) "\n$output" else ""
+                }
+            }
+        } catch (error: InterruptedException) {
+            Thread.currentThread().interrupt()
+            "ОШИБКА • проверка Java была прервана."
+        } catch (error: Throwable) {
+            "ОШИБКА • Android не смог запустить bin/java отдельным процессом: " +
+                "\${error.javaClass.simpleName}: \${error.message ?: "без подробностей"}"
+        } finally {
+            outputFile.delete()
+        }
     }
 
     private fun inspectBootstrapFiles(root: File): String {
