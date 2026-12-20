@@ -1,9 +1,8 @@
 package com.blocklauncher.app
 
 /**
- * JNI bridge for Android runtime diagnostics and the isolated native JLI probe.
- *
- * JLI is invoked only by the dedicated :jvm_probe_safe service process, isolated from the UI process.
+ * JNI bridge for non-invasive Android runtime diagnostics.
+ * Java itself is launched by the standalone NDK helper executable, not from this ART library.
  */
 object NativeRuntimeBridge {
     fun diagnostics(): String = runCatching {
@@ -32,13 +31,6 @@ object NativeRuntimeBridge {
         nativeProbeJvm(runtimeDirectory)
     }.getOrElse { error ->
         "Проверка загрузки libjvm.so завершилась ошибкой: ${error.message ?: error.javaClass.simpleName}"
-    }
-
-    fun launchJavaVersion(runtimeDirectory: String, javaVersion: String, outputFilePath: String): String = runCatching {
-        System.loadLibrary("blocklauncher")
-        nativeLaunchJavaVersion(runtimeDirectory, javaVersion, outputFilePath)
-    }.getOrElse { error ->
-        "Нативный запуск JLI завершился ошибкой: ${error.message ?: error.javaClass.simpleName}"
     }
 
     private external fun nativeProbeJvm(runtimeDirectory: String): String
