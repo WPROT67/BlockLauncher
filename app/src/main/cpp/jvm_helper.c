@@ -68,32 +68,19 @@ int main(int argc, char **argv) {
     char lib_dir[PATH_MAX];
     char server_dir[PATH_MAX];
     char jli_dir[PATH_MAX];
-    char jli_path[PATH_MAX];
-    char jvm_path[PATH_MAX];
-    char verify_path[PATH_MAX];
-    char java_path[PATH_MAX];
-    char net_path[PATH_MAX];
-    char nio_path[PATH_MAX];
     char library_path[PATH_MAX * 4];
 
     if (!make_path(lib_dir, sizeof(lib_dir), root, "lib") ||
         !make_path(server_dir, sizeof(server_dir), root, "lib/server") ||
-        !make_path(jli_dir, sizeof(jli_dir), root, "lib/jli") ||
-        !make_path(jli_path, sizeof(jli_path), root, "lib/libjli.so") ||
-        !make_path(jvm_path, sizeof(jvm_path), root, "lib/server/libjvm.so") ||
-        !make_path(verify_path, sizeof(verify_path), root, "lib/libverify.so") ||
-        !make_path(java_path, sizeof(java_path), root, "lib/libjava.so") ||
-        !make_path(net_path, sizeof(net_path), root, "lib/libnet.so") ||
-        !make_path(nio_path, sizeof(nio_path), root, "lib/libnio.so")) {
+        !make_path(jli_dir, sizeof(jli_dir), root, "lib/jli")) {
         fprintf(stderr, "HELPER_ERROR runtime path is too long\n");
         return 65;
     }
 
     const char *previous = getenv("LD_LIBRARY_PATH");
     int count = snprintf(
-        library_path, sizeof(library_path), "%s:%s:%s:%s%s%s",
+        library_path, sizeof(library_path), "%s:%s:%s%s%s",
         jli_dir, server_dir, lib_dir,
-        getenv("HOME") != NULL ? getenv("HOME") : "",
         previous != NULL && previous[0] != '\0' ? ":" : "",
         previous != NULL ? previous : ""
     );
