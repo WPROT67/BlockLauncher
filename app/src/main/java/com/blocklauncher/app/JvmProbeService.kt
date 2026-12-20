@@ -14,8 +14,8 @@ import android.system.OsConstants
 import java.io.File
 
 /**
- * Runs native runtime diagnostics away from the UI process.
- * This is a preparation step only: it does not create a JavaVM or launch Minecraft.
+ * Runs Java runtime diagnostics away from the UI process.
+ * It may invoke JLI with -version in this dedicated process; it does not launch Minecraft.
  */
 class JvmProbeService : Service() {
     private lateinit var worker: HandlerThread
@@ -60,9 +60,9 @@ class JvmProbeService : Service() {
     }
 
     /**
-     * Starts the Android OpenJDK launcher as a child OS process.
-     * This avoids loading a second JVM into the Android ART service process.
-     * A failed exec or child crash is reported without taking down the UI process.
+     * Tries the Android OpenJDK launcher as a child OS process first.
+     * If Android denies execve, runNativeJliVersion uses the exported JLI entry point
+     * in this dedicated service process. A service-process crash cannot take down UI.
      */
     private fun runJavaVersion(root: File): String {
         val launcher = File(root, "bin/java")
