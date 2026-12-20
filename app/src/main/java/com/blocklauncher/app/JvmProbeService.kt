@@ -117,12 +117,9 @@ class JvmProbeService : Service() {
         } catch (error: java.io.IOException) {
             val detail = error.message.orEmpty()
             if (detail.contains("error=13") || detail.contains("Permission denied", ignoreCase = true)) {
-                // Do not call JLI_Launch inside an ART-hosted Android service process:
-                // the native launcher may terminate or destabilize that process.
-                // Keep diagnostics alive and report the platform exec restriction instead.
-                "ОГРАНИЧЕНИЕ • Android запретил execve bin/java (Permission denied). " +
-                    "Нативный JLI запуск отключён до появления отдельного безопасного native bootstrap; " +
-                    "JVM не запускалась."
+                // This service runs in :jvm_probe_safe, a dedicated app process rather than UI.
+                // The native launcher uses libjli directly and has a hard process watchdog.
+                runNativeJliVersion(root)
             } else {
                 "ОШИБКА • Android не смог запустить bin/java отдельным процессом: " +
                     "${error.javaClass.simpleName}: ${detail.ifBlank { "без подробностей" }}"
@@ -136,8 +133,8 @@ class JvmProbeService : Service() {
     }
 
     /**
-     * Native JLI invocation is intentionally not performed in an ART-hosted process.
-     * Loading JVM libraries is a diagnostic only; it is not a safe JVM bootstrap.
+     * Runs JLI -version in the dedicated :jvm_probe_safe process.
+     * A watchdog kills only this disposable service process if native bootstrap hangs.
      */
     private fun runNativeJliVersion(root: File): String {
         val release = runCatching { File(root, "release").readText(Charsets.UTF_8) }
@@ -145,6 +142,18 @@ class JvmProbeService : Service() {
         val version = Regex("""JAVA_VERSION="([^"]+)"""").find(release)?.groupValues?.get(1)
             ?: return "ОГРАНИЧЕНИЕ • execve запрещён Android; в release metadata нет JAVA_VERSION."
         val outputFile = File(cacheDir, "java-jli-version-output.txt")
+        val completed = java.util.concurrent.atomic.AtomicBoolean(false)
+        val watchdog = Thread({
+            try {
+                Thread.sleep(45_000)
+                if (!completed.get()) Process.killProcess(Process.myPid())
+            } catch (_: InterruptedException) {
+                // JLI completed before the watchdog deadline.
+            }
+        }, "BlockLauncher-JLI-Watchdog").apply {
+            isDaemon = true
+            start()
+        }
         return try {
             val result = NativeRuntimeBridge.launchJavaVersion(
                 root.absolutePath,
@@ -159,6 +168,8 @@ class JvmProbeService : Service() {
         } catch (error: Throwable) {
             "ОШИБКА • execve запрещён Android; JLI bootstrap завершился исключением: ${error.javaClass.simpleName}: ${error.message ?: "без подробностей"}"
         } finally {
+            completed.set(true)
+            watchdog.interrupt()
             outputFile.delete()
         }
     }
