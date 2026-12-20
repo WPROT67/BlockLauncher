@@ -120,7 +120,7 @@ class JvmProbeService : Service() {
                 // This service runs in :jvm_probe_exec, separate from the UI process.
                 // If Android denies execve, try the runtime's JLI entry point in this
                 // disposable process. A native crash must not take down the launcher UI.
-                val javaVersion = root.parentFile?.parentFile?.name
+                val javaVersion = root.parentFile?.name
                     ?.takeIf { it.matches(Regex("\\d+")) } ?: "17"
                 val jliOutput = NativeRuntimeBridge.launchJavaVersion(
                     root.absolutePath,
