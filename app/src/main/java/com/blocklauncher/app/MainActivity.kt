@@ -529,7 +529,7 @@ private fun BlockLauncherScreen() {
                                         Text(it, color = if (it.contains("УСПЕХ")) Color(0xFF9FE0A5) else Color(0xFFFFC078), fontSize = 11.sp)
                                     }
                                     Text(
-                                        "Сервис работает в отдельном процессе приложения с тем же UID и проверяет загрузку библиотек вне UI-процесса. Это не Android isolatedProcess; JVM пока не создаётся.",
+                                        "Сервис запускает bin/java -version как отдельный дочерний native-процесс. Если Android запрещает exec, причина будет показана в диагностике; UI-процесс остаётся отдельно.",
                                         color = Color(0xFFB7C9BA), fontSize = 11.sp
                                     )
                                 }
