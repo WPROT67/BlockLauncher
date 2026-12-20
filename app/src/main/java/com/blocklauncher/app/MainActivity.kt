@@ -436,14 +436,12 @@ private fun BlockLauncherScreen() {
                                             )
                                             val serviceIntent = Intent().setComponent(serviceComponent)
                                             val appContext = context.applicationContext
-                                            var serviceStarted = false
                                             lateinit var connection: ServiceConnection
                                             val reply = Messenger(Handler(Looper.getMainLooper()) { response ->
                                                 isolatedProbeResult = response.data.getString(JvmProbeService.KEY_RESULT)
                                                     ?: "Отдельный процесс не вернул результат."
                                                 isolatedProbeRunning = false
                                                 runCatching { appContext.unbindService(connection) }
-                                                if (serviceStarted) runCatching { appContext.stopService(serviceIntent) }
                                                 true
                                             })
                                             connection = object : ServiceConnection {
@@ -483,10 +481,6 @@ private fun BlockLauncherScreen() {
                                                     "сервис не найден PackageManager: ${error.javaClass.simpleName}: ${error.message}"
                                                 }
                                             )
-                                            val startResult = runCatching {
-                                                appContext.startService(serviceIntent)
-                                            }
-                                            serviceStarted = startResult.getOrNull() != null
                                             val boundResult = runCatching {
                                                 appContext.bindService(
                                                     serviceIntent,
@@ -496,28 +490,16 @@ private fun BlockLauncherScreen() {
                                             }
                                             val bound = boundResult.getOrDefault(false)
                                             if (!bound) {
-                                                if (serviceStarted) {
-                                                    runCatching { appContext.stopService(serviceIntent) }
-                                                }
                                                 isolatedProbeRunning = false
                                                 val resolveState = if (resolution == null) {
                                                     "resolveService=null"
                                                 } else {
                                                     "resolveService=${resolution.serviceInfo?.name ?: "без имени"}"
                                                 }
-                                                val startState = startResult.fold(
-                                                    onSuccess = { component ->
-                                                        if (component == null) "startService вернул null"
-                                                        else "startService запустил ${component.className}"
-                                                    },
-                                                    onFailure = { error ->
-                                                        "startService: ${error.javaClass.simpleName}: ${error.message}"
-                                                    }
-                                                )
                                                 val bindError = boundResult.exceptionOrNull()?.let {
                                                     " Ошибка bindService: ${it.javaClass.simpleName}: ${it.message}"
                                                 }.orEmpty()
-                                                isolatedProbeResult = "Не удалось подключить JVM-сервис: $serviceState; $resolveState; $startState.$bindError"
+                                                isolatedProbeResult = "Не удалось подключить JVM-сервис: $serviceState; $resolveState; bindService=${boundResult.getOrNull()}.$bindError"
                                             }
                                         },
                                         enabled = !isolatedProbeRunning && runtimeDiagnostic?.installed == true,
@@ -692,7 +674,7 @@ private fun BlockLauncherScreen() {
                     Text("Настройки", color = if (currentPage == "settings") Color.White else Color(0xFF8DA494))
                 }
             }
-            Text("BlockLauncher 0.14.1 • Android", modifier = Modifier.align(Alignment.CenterHorizontally), color = Color(0xFF718477), fontSize = 10.sp)
+            Text("BlockLauncher 0.14.2 • Android", modifier = Modifier.align(Alignment.CenterHorizontally), color = Color(0xFF718477), fontSize = 10.sp)
         }
     }
 }
