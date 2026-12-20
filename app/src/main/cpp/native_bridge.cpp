@@ -345,6 +345,7 @@ Java_com_blocklauncher_app_NativeRuntimeBridge_nativeProbeJvm(
 #include <cstdlib>
 #include <cerrno>
 #include <unistd.h>
+#include <signal.h>
 
 namespace {
 using JliLaunch = int (*)(int, char**, int, const char**, int, const char**,
@@ -374,6 +375,7 @@ Java_com_blocklauncher_app_NativeRuntimeBridge_nativeLaunchJavaVersion(
     if (runtime_directory == nullptr || java_version == nullptr || output_file_path == nullptr) {
         return env->NewStringUTF("ОШИБКА • Не передан путь Runtime или версия Java.");
     }
+
     const char* raw_root = env->GetStringUTFChars(runtime_directory, nullptr);
     const char* raw_version = env->GetStringUTFChars(java_version, nullptr);
     const char* raw_output = env->GetStringUTFChars(output_file_path, nullptr);
@@ -383,6 +385,7 @@ Java_com_blocklauncher_app_NativeRuntimeBridge_nativeLaunchJavaVersion(
         if (raw_output != nullptr) env->ReleaseStringUTFChars(output_file_path, raw_output);
         return env->NewStringUTF("ОШИБКА • Не удалось прочитать параметры запуска.");
     }
+
     const std::string root(raw_root);
     const std::string version(raw_version);
     const std::string output_path(raw_output);
@@ -390,58 +393,84 @@ Java_com_blocklauncher_app_NativeRuntimeBridge_nativeLaunchJavaVersion(
     env->ReleaseStringUTFChars(java_version, raw_version);
     env->ReleaseStringUTFChars(output_file_path, raw_output);
 
+    // JLI, rather than execve(bin/java), is the Android-compatible entry point.
+    // Configure the runtime search paths before loading only libjli. Let JLI
+    // locate and initialize libjvm itself instead of preloading a second JVM.
     const std::string lib_dir = root + "/lib";
     const std::string jli_dir = root + "/lib/jli";
     const std::string jvm_dir = root + "/lib/server";
-    const std::string old_path = std::getenv("LD_LIBRARY_PATH") != nullptr
+    const std::string old_library_path = std::getenv("LD_LIBRARY_PATH") != nullptr
             ? std::getenv("LD_LIBRARY_PATH") : "";
     const std::string library_path = jli_dir + ":" + lib_dir + ":" + jvm_dir +
+            (old_library_path.empty() ? "" : ":" + old_library_path);
+    const std::string old_path = std::getenv("PATH") != nullptr ? std::getenv("PATH") : "";
+    const std::string binary_path = root + "/bin" +
             (old_path.empty() ? "" : ":" + old_path);
-    setenv("JAVA_HOME", root.c_str(), 1);
-    setenv("LD_LIBRARY_PATH", library_path.c_str(), 1);
 
-    // Keep the runtime's libraries globally loaded while JLI resolves libjvm.
-    const std::vector<std::string> libraries = {
-        root + "/lib/libjli.so",
-        root + "/lib/server/libjvm.so",
-        root + "/lib/libverify.so",
-        root + "/lib/libjava.so",
-        root + "/lib/libnet.so",
-        root + "/lib/libnio.so"
-    };
-    std::vector<void*> handles;
-    std::string load_error;
-    for (const auto& path : libraries) {
-        dlerror();
-        void* handle = dlopen(path.c_str(), RTLD_NOW | RTLD_GLOBAL);
-        if (handle == nullptr) {
-            const char* error = dlerror();
-            load_error = "Не удалось загрузить " + path + ": " +
-                    (error != nullptr ? error : "неизвестная ошибка");
-            break;
-        }
-        handles.push_back(handle);
+    if (setenv("JAVA_HOME", root.c_str(), 1) != 0 ||
+        setenv("JDK_HOME", root.c_str(), 1) != 0 ||
+        setenv("LD_LIBRARY_PATH", library_path.c_str(), 1) != 0 ||
+        setenv("PATH", binary_path.c_str(), 1) != 0) {
+        return env->NewStringUTF("ОШИБКА • Не удалось настроить переменные окружения Android Runtime.");
     }
-    if (!load_error.empty()) {
-        for (auto it = handles.rbegin(); it != handles.rend(); ++it) dlclose(*it);
-        return env->NewStringUTF(load_error.c_str());
+
+    const std::string jli_path = lib_dir + "/libjli.so";
+    dlerror();
+    void* jli_handle = dlopen(jli_path.c_str(), RTLD_LAZY | RTLD_GLOBAL);
+    if (jli_handle == nullptr) {
+        const char* error = dlerror();
+        const std::string message = std::string("ОШИБКА • Не удалось загрузить libjli.so: ") +
+                (error != nullptr ? error : "неизвестная ошибка");
+        return env->NewStringUTF(message.c_str());
     }
 
     dlerror();
-    auto launch = reinterpret_cast<JliLaunch>(dlsym(handles.front(), "JLI_Launch"));
+    auto launch = reinterpret_cast<JliLaunch>(dlsym(jli_handle, "JLI_Launch"));
     const char* symbol_error = dlerror();
     if (launch == nullptr || symbol_error != nullptr) {
-        for (auto it = handles.rbegin(); it != handles.rend(); ++it) dlclose(*it);
-        return env->NewStringUTF("ОШИБКА • Не удалось разрешить JLI_Launch.");
+        const std::string message = std::string("ОШИБКА • Не удалось разрешить JLI_Launch: ") +
+                (symbol_error != nullptr ? symbol_error : "символ не найден");
+        dlclose(jli_handle);
+        return env->NewStringUTF(message.c_str());
     }
 
-    // JLI writes the version banner to stderr. Capture it without leaking
-    // output into the Android UI process; this service runs in :jvm_probe.
-    const int capture_fd = open(output_path.c_str(), O_CREAT | O_TRUNC | O_RDWR | O_CLOEXEC, 0600);
-    if (capture_fd < 0) {
-        for (auto it = handles.rbegin(); it != handles.rend(); ++it) dlclose(*it);
-        return env->NewStringUTF("ОШИБКА • Не удалось открыть файл вывода JLI в cache каталоге.");
+    // HotSpot/JLI expects to install its own process signal handlers. The
+    // service is in a dedicated Android app process, so clear inherited ART
+    // handlers there; never perform this operation in the Compose UI process.
+    struct sigaction action {};
+    sigemptyset(&action.sa_mask);
+    action.sa_flags = 0;
+    for (int signal_number = 1; signal_number < NSIG; ++signal_number) {
+        if (signal_number == SIGKILL || signal_number == SIGSTOP) continue;
+        action.sa_handler = (signal_number == SIGSEGV) ? SIG_IGN : SIG_DFL;
+        sigaction(signal_number, &action, nullptr);
     }
+
+    const int capture_fd = open(output_path.c_str(),
+                                O_CREAT | O_TRUNC | O_RDWR | O_CLOEXEC, 0600);
+    if (capture_fd < 0) {
+        const std::string message = std::string("ОШИБКА • Не удалось открыть файл вывода JLI: ") +
+                std::strerror(errno);
+        dlclose(jli_handle);
+        return env->NewStringUTF(message.c_str());
+    }
+
+    std::string dot_version;
+    if (version.rfind("1.", 0) == 0) {
+        const size_t second_dot = version.find('.', 2);
+        dot_version = second_dot == std::string::npos ? version : version.substr(0, second_dot);
+    } else {
+        const size_t separator = version.find_first_of(".-+");
+        dot_version = separator == std::string::npos ? version : version.substr(0, separator);
+    }
+    if (dot_version.empty()) dot_version = version;
+
+    const std::string executable = root + "/bin/java";
+    std::vector<char> executable_arg(executable.begin(), executable.end());
+    executable_arg.push_back('\0');
+    char version_argument[] = "-version";
+    char* argv[] = {executable_arg.data(), version_argument, nullptr};
+
     fflush(stdout);
     fflush(stderr);
     const int saved_out = dup(STDOUT_FILENO);
@@ -449,35 +478,37 @@ Java_com_blocklauncher_app_NativeRuntimeBridge_nativeLaunchJavaVersion(
     const bool out_redirected = saved_out >= 0 && dup2(capture_fd, STDOUT_FILENO) >= 0;
     const bool err_redirected = saved_err >= 0 && dup2(capture_fd, STDERR_FILENO) >= 0;
     const bool redirected = out_redirected && err_redirected;
+
     int result = -1;
     if (redirected) {
-        const std::string executable = root + "/bin/java";
-        std::vector<char> executable_arg(executable.begin(), executable.end());
-        executable_arg.push_back('\0');
-        char arg1[] = "-version";
-        char* argv[] = {executable_arg.data(), arg1, nullptr};
         result = launch(2, argv, 0, nullptr, 0, nullptr,
-                        version.c_str(), version.c_str(),
-                        "java", "java", 0, 1, 0, 0);
+                        version.c_str(), dot_version.c_str(),
+                        "java", "openjdk", JNI_FALSE, JNI_TRUE, JNI_FALSE, 0);
         fflush(stdout);
         fflush(stderr);
     }
+
     if (out_redirected) dup2(saved_out, STDOUT_FILENO);
     if (err_redirected) dup2(saved_err, STDERR_FILENO);
     if (saved_out >= 0) close(saved_out);
     if (saved_err >= 0) close(saved_err);
+
     const std::string output = redirected ? read_fd_output(capture_fd) : "";
     close(capture_fd);
     unlink(output_path.c_str());
-    for (auto it = handles.rbegin(); it != handles.rend(); ++it) dlclose(*it);
 
+    // Do not unload libjli after JLI_Launch has run: OpenJDK may leave runtime
+    // state and registered callbacks alive until this short-lived service exits.
     std::string response;
     if (!redirected) {
         response = "ОШИБКА • Не удалось перенаправить вывод JLI.";
+        dlclose(jli_handle);
     } else {
         response = "JLI_Launch завершилась с кодом " + std::to_string(result) + ".";
         if (!output.empty()) response += "\n" + output;
-        if (result == 0) response = "УСПЕХ • Java launcher выполнил -version.\n" + response;
+        if (result == 0 && output.find("version") != std::string::npos) {
+            response = "УСПЕХ • Java launcher выполнил -version через JLI.\n" + response;
+        }
     }
     return env->NewStringUTF(response.c_str());
 }
