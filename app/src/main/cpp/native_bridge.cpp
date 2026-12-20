@@ -415,22 +415,61 @@ Java_com_blocklauncher_app_NativeRuntimeBridge_nativeLaunchJavaVersion(
     }
 
     const std::string jli_path = lib_dir + "/libjli.so";
-    dlerror();
-    void* jli_handle = dlopen(jli_path.c_str(), RTLD_LAZY | RTLD_GLOBAL);
-    if (jli_handle == nullptr) {
-        const char* error = dlerror();
-        const std::string message = std::string("ОШИБКА • Не удалось загрузить libjli.so: ") +
-                (error != nullptr ? error : "неизвестная ошибка");
-        return env->NewStringUTF(message.c_str());
+    const std::string jvm_path = find_jvm_library(root);
+    if (jvm_path.empty()) {
+        return env->NewStringUTF("ОШИБКА • В Java Runtime не найдена libjvm.so.");
+    }
+
+    // Prime the app's Android linker namespace with the OpenJDK libraries
+    // before JLI performs its own VM discovery. All handles stay alive for
+    // the lifetime of this short-lived diagnostic service process.
+    std::vector<std::string> runtime_libraries = {
+        jli_path,
+        jvm_path,
+        lib_dir + "/libverify.so",
+        lib_dir + "/libjava.so",
+        lib_dir + "/libnet.so",
+        lib_dir + "/libnio.so"
+    };
+    std::vector<void*> runtime_handles;
+    for (const auto& library_path_entry : runtime_libraries) {
+        dlerror();
+        void* handle = dlopen(library_path_entry.c_str(), RTLD_NOW | RTLD_GLOBAL);
+        if (handle == nullptr) {
+            const char* error = dlerror();
+            const std::string message = "ОШИБКА • Не удалось подготовить " + library_path_entry + ": " +
+                    (error != nullptr ? error : "неизвестная ошибка");
+            for (auto it = runtime_handles.rbegin(); it != runtime_handles.rend(); ++it) {
+                dlclose(*it);
+            }
+            return env->NewStringUTF(message.c_str());
+        }
+        runtime_handles.push_back(handle);
+    }
+
+    // Optional desktop compatibility libraries are loaded only when present;
+    // Java -version does not depend on AWT or font rendering.
+    const std::vector<std::string> optional_libraries = {
+        lib_dir + "/libawt_headless.so",
+        lib_dir + "/libfontmanager.so"
+    };
+    for (const auto& optional_path : optional_libraries) {
+        if (access(optional_path.c_str(), R_OK) == 0) {
+            dlerror();
+            void* optional_handle = dlopen(optional_path.c_str(), RTLD_LAZY | RTLD_GLOBAL);
+            if (optional_handle != nullptr) runtime_handles.push_back(optional_handle);
+        }
     }
 
     dlerror();
-    auto launch = reinterpret_cast<JliLaunch>(dlsym(jli_handle, "JLI_Launch"));
+    auto launch = reinterpret_cast<JliLaunch>(dlsym(runtime_handles.front(), "JLI_Launch"));
     const char* symbol_error = dlerror();
     if (launch == nullptr || symbol_error != nullptr) {
         const std::string message = std::string("ОШИБКА • Не удалось разрешить JLI_Launch: ") +
                 (symbol_error != nullptr ? symbol_error : "символ не найден");
-        dlclose(jli_handle);
+        for (auto it = runtime_handles.rbegin(); it != runtime_handles.rend(); ++it) {
+            dlclose(*it);
+        }
         return env->NewStringUTF(message.c_str());
     }
 
@@ -451,7 +490,6 @@ Java_com_blocklauncher_app_NativeRuntimeBridge_nativeLaunchJavaVersion(
     if (capture_fd < 0) {
         const std::string message = std::string("ОШИБКА • Не удалось открыть файл вывода JLI: ") +
                 std::strerror(errno);
-        dlclose(jli_handle);
         return env->NewStringUTF(message.c_str());
     }
 
@@ -497,8 +535,7 @@ Java_com_blocklauncher_app_NativeRuntimeBridge_nativeLaunchJavaVersion(
     close(capture_fd);
     unlink(output_path.c_str());
 
-    // Do not unload libjli after JLI_Launch has run: OpenJDK may leave runtime
-    // state and registered callbacks alive until this short-lived service exits.
+    // Keep runtime library handles alive until this dedicated service process exits.
     std::string response;
     if (!redirected) {
         response = "ОШИБКА • Не удалось перенаправить вывод JLI.";
