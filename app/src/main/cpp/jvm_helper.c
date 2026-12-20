@@ -68,11 +68,14 @@ int main(int argc, char **argv) {
     char lib_dir[PATH_MAX];
     char server_dir[PATH_MAX];
     char jli_dir[PATH_MAX];
+    char bin_dir[PATH_MAX];
     char library_path[PATH_MAX * 4];
+    char path_environment[PATH_MAX * 2];
 
     if (!make_path(lib_dir, sizeof(lib_dir), root, "lib") ||
         !make_path(server_dir, sizeof(server_dir), root, "lib/server") ||
-        !make_path(jli_dir, sizeof(jli_dir), root, "lib/jli")) {
+        !make_path(jli_dir, sizeof(jli_dir), root, "lib/jli") ||
+        !make_path(bin_dir, sizeof(bin_dir), root, "bin")) {
         fprintf(stderr, "HELPER_ERROR runtime path is too long\n");
         return 65;
     }
@@ -89,8 +92,19 @@ int main(int argc, char **argv) {
         return 66;
     }
 
+    const char *old_path = getenv("PATH");
+    count = snprintf(path_environment, sizeof(path_environment), "%s%s%s",
+                     bin_dir,
+                     old_path != NULL && old_path[0] != '\0' ? ":" : "",
+                     old_path != NULL ? old_path : "");
+    if (count < 0 || (size_t)count >= sizeof(path_environment)) {
+        fprintf(stderr, "HELPER_ERROR PATH is too long\n");
+        return 66;
+    }
+
     if (setenv("JAVA_HOME", root, 1) != 0 ||
         setenv("JDK_HOME", root, 1) != 0 ||
+        setenv("PATH", path_environment, 1) != 0 ||
         setenv("LD_LIBRARY_PATH", library_path, 1) != 0) {
         fprintf(stderr, "HELPER_ERROR setenv: %s\n", strerror(errno));
         return 67;
