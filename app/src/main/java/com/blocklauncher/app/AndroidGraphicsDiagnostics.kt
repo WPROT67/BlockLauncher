@@ -70,7 +70,7 @@ object AndroidGraphicsDiagnostics {
             val shadingNumber = Regex("(\\d+)\\.(\\d+)").find(shadingVersion)
             val shadingLevel = shadingNumber?.let {
                 (it.groupValues[1].toIntOrNull() ?: 0) * 100 +
-                    (it.groupValues[2].toIntOrNull() ?: 0) * 10
+                    (it.groupValues[2].toIntOrNull() ?: 0)
             } ?: 0
             val hasBaseVertex = es32 || hasExtension("GL_OES_draw_elements_base_vertex") ||
                 hasExtension("GL_EXT_draw_elements_base_vertex")
