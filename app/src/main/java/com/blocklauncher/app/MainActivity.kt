@@ -73,9 +73,9 @@ private fun collectJvmProbeFailureDetails(context: Context): String {
     val journal = java.io.File(context.filesDir, "jvm_probe_diagnostics.log")
     if (journal.isFile) {
         val recent = runCatching {
-            journal.readLines(Charsets.UTF_8).takeLast(18).joinToString("\\n")
+            journal.readLines(Charsets.UTF_8).takeLast(40).joinToString("\n").take(8000)
         }.getOrDefault("")
-        if (recent.isNotBlank()) sections += "Журнал JVM-процесса (последние события):\\n$recent"
+        if (recent.isNotBlank()) sections += "Журнал JVM-процесса (последние события):\n$recent"
     } else {
         sections += "Журнал JVM-процесса пока не создан: процесс мог завершиться до запуска кода сервиса."
     }
@@ -84,7 +84,7 @@ private fun collectJvmProbeFailureDetails(context: Context): String {
         val exits = runCatching {
             (context.getSystemService(Context.ACTIVITY_SERVICE) as ActivityManager)
                 .getHistoricalProcessExitReasons(context.packageName, 0, 12)
-                .filter { it.processName.contains(":jvm_probe") }
+                .filter { it.processName.contains("jvm_probe", ignoreCase = true) }
                 .take(4)
         }.getOrDefault(emptyList())
         if (exits.isEmpty()) {
@@ -103,15 +103,15 @@ private fun collectJvmProbeFailureDetails(context: Context): String {
                     else -> "OTHER(${info.reason})"
                 }
                 "process=${info.processName}; reason=$reason; status=${info.status}; " +
-                    "importance=${info.importance}; timestamp=${info.timestamp}; " +
+                    "importance=${info.importance}; timestamp=${info.timestamp}; pss=${info.pss}KB; rss=${info.rss}KB; " +
                     "description=${info.description ?: "нет"}"
             }
-            sections += "История завершения Android:\\n" + descriptions.joinToString("\\n")
+            sections += "История завершения Android:\n" + descriptions.joinToString("\n")
         }
     } else {
         sections += "История завершения процесса недоступна на Android ниже 11."
     }
-    return sections.joinToString("\\n\\n").take(12000)
+    return sections.joinToString("\n\n").take(12000)
 }
 
 class MainActivity : ComponentActivity() {
@@ -556,7 +556,7 @@ private fun BlockLauncherScreen() {
                                                 }.orEmpty()
                                                 val startError = startResult.exceptionOrNull()?.let { " Ошибка startService: ${it.javaClass.simpleName}: ${it.message}" } ?: if (startResult.getOrNull() == null) " startService вернул null." else ""
                                                 val failureDetails = collectJvmProbeFailureDetails(appContext)
-                                                isolatedProbeResult = "Не удалось подключить JVM-сервис: $serviceState; $resolveState; startService=${startResult.getOrNull()}.$startError bindService=${boundResult.getOrNull()}.$bindError\\n\\n$failureDetails"
+                                                isolatedProbeResult = "Не удалось подключить JVM-сервис: $serviceState; $resolveState; startService=${startResult.getOrNull()}.$startError bindService=${boundResult.getOrNull()}.$bindError\n\n$failureDetails"
                                                 runCatching { appContext.stopService(serviceIntent) }
                                             }
                                         },
