@@ -13,8 +13,8 @@ android {
         applicationId = "com.blocklauncher.app"
         minSdk = 26
         targetSdk = 35
-        versionCode = 35
-        versionName = "0.14.6"
+        versionCode = 36
+        versionName = "0.14.7"
         ndk { abiFilters += listOf("arm64-v8a", "armeabi-v7a", "x86_64", "x86") }
         externalNativeBuild {
             cmake { cppFlags += "-std=c++17" }
