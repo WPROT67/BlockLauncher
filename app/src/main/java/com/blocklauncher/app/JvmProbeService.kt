@@ -98,9 +98,8 @@ class JvmProbeService : Service() {
     }
 
     /**
-     * Tries execve(bin/java) first. Android commonly denies execution from app-private
-     * storage, so a dedicated secondary app process may fall back to JLI in-process.
-     * The UI process is never allowed to perform this native bootstrap.
+     * Runs only bin/java as a child process. Android may deny execve from app-private
+     * storage; in that case report the restriction and never invoke JLI inside ART.
      */
     private fun runJavaVersion(root: File): String {
         val launcher = File(root, "bin/java")
@@ -155,22 +154,10 @@ class JvmProbeService : Service() {
         } catch (error: java.io.IOException) {
             val detail = error.message.orEmpty()
             if (detail.contains("error=13") || detail.contains("Permission denied", ignoreCase = true)) {
-                // execve from app-private storage is commonly denied on Android.
-                // Keep native JLI inside the dedicated app process so a crash cannot take down UI.
-                val releaseText = runCatching { File(root, "release").readText(Charsets.UTF_8) }
-                    .getOrDefault("")
-                val javaVersion = Regex("""JAVA_VERSION="([^"]+)"""")
-                    .find(releaseText)?.groupValues?.getOrNull(1)
-                    ?: return "ОГРАНИЧЕНИЕ • Android запретил execve(bin/java), а версию Java не удалось прочитать из release metadata."
-                val outputPath = File(cacheDir, "jli-java-version.txt").absolutePath
-                recordProbeEvent("jli_fallback_started", "javaVersion=$javaVersion")
-                val fallback = NativeRuntimeBridge.launchJavaVersion(
-                    root.absolutePath,
-                    javaVersion,
-                    outputPath
-                )
-                recordProbeEvent("jli_fallback_finished", fallback)
-                fallback
+                recordProbeEvent("java_exec_denied", detail)
+                "ОГРАНИЧЕНИЕ • Android запретил запуск bin/java (Permission denied). " +
+                    "JLI fallback отключён, чтобы не аварийно завершать JVM-сервис; " +
+                    "нужен отдельный совместимый Android native bootstrap."
             } else {
                 "ОШИБКА • Android не смог запустить bin/java отдельным процессом: " +
                     "${error.javaClass.simpleName}: ${detail.ifBlank { "без подробностей" }}"
