@@ -14,6 +14,9 @@
             android:exported="false"
             android:process=":jvm_probe_safe_v2" />
         <activity
+            android:name=".AndroidGraphicsTestActivity"
+            android:exported="false" />
+        <activity
             android:name=".MainActivity"
             android:exported="true">
             <intent-filter>
