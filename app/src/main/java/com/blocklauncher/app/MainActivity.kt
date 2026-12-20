@@ -149,6 +149,8 @@ private fun BlockLauncherScreen() {
     var catalogLoading by remember { mutableStateOf(false) }
     var downloading by remember { mutableStateOf(false) }
     var contentDownloading by remember { mutableStateOf(false) }
+    var fullSetupRunning by remember { mutableStateOf(false) }
+    var fullSetupProgress by remember { mutableStateOf(0f) }
     var contentProgress by remember { mutableStateOf(0f) }
     var downloadProgress by remember { mutableStateOf(0f) }
     var catalogError by remember { mutableStateOf<String?>(null) }
@@ -715,6 +717,59 @@ private fun BlockLauncherScreen() {
                                     colors = ButtonDefaults.buttonColors(containerColor = Color(0xFF34463A))
                                 ) { Text("Управление версиями") }
                             }
+                        }
+                        Button(
+                            onClick = {
+                                scope.launch {
+                                    fullSetupRunning = true
+                                    fullSetupProgress = 0f
+                                    catalogError = null
+                                    launchReadinessText = null
+                                    try {
+                                        val catalog = withContext(Dispatchers.IO) { MinecraftRepository.fetchVersions() }
+                                        val selected = catalog.firstOrNull { it.id == selectedVersion }
+                                            ?: error("Версия $selectedVersion не найдена в официальном каталоге Mojang.")
+                                        val client = withContext(Dispatchers.IO) {
+                                            MinecraftRepository.fetchClientDownload(selected)
+                                        }
+                                        val clientFile = MinecraftRepository.downloadClient(context, selected, client) { received, total ->
+                                            fullSetupProgress = if (total > 0L) 0.25f * received.toFloat() / total else 0.25f
+                                        }
+                                        statusMessage = "Клиент ${clientFile.name} загружен. Теперь загружаю библиотеки и ресурсы..."
+                                        val content = MinecraftContentRepository.downloadLibrariesAndAssets(context, selected) { received, total ->
+                                            fullSetupProgress = 0.25f + if (total > 0L) 0.75f * received.toFloat() / total else 0.75f
+                                        }
+                                        val readiness = withContext(Dispatchers.IO) {
+                                            MinecraftLaunchPlanner.inspect(context, selected, ramGb.toInt())
+                                        }
+                                        launchReadinessText = readiness.summary()
+                                        fullSetupProgress = 1f
+                                        statusMessage = "Загрузка завершена: ${clientFile.name}; библиотек добавлено ${content.librariesDownloaded}, ресурсов ${content.assetsDownloaded}. Графический backend всё ещё отдельный этап."
+                                    } catch (error: Exception) {
+                                        catalogError = error.message ?: error.javaClass.simpleName
+                                        statusMessage = "Не удалось завершить подготовку Minecraft."
+                                    } finally {
+                                        fullSetupRunning = false
+                                    }
+                                }
+                            },
+                            enabled = !fullSetupRunning && !downloading && !contentDownloading,
+                            modifier = Modifier.fillMaxWidth(),
+                            shape = RoundedCornerShape(16.dp),
+                            colors = ButtonDefaults.buttonColors(containerColor = Accent)
+                        ) {
+                            Text(if (fullSetupRunning) "СКАЧИВАЮ ФАЙЛЫ ИГРЫ..." else "СКАЧАТЬ ВСЁ ДЛЯ MINECRAFT")
+                        }
+                        if (fullSetupRunning) {
+                            androidx.compose.material3.LinearProgressIndicator(
+                                progress = { fullSetupProgress },
+                                modifier = Modifier.fillMaxWidth(),
+                                color = Accent
+                            )
+                            Text("${(fullSetupProgress * 100).toInt()}%", color = Color(0xFFB7C9BA))
+                        }
+                        catalogError?.let { errorText ->
+                            Text("Ошибка загрузки: $errorText", color = Color(0xFFFF9A8B), fontSize = 12.sp)
                         }
                         Button(
                             onClick = {
