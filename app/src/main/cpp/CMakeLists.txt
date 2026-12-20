@@ -13,3 +13,18 @@ find_library(android_dl dl)
 target_compile_features(blocklauncher PRIVATE cxx_std_17)
 target_compile_options(blocklauncher PRIVATE -Wall -Wextra -Werror)
 target_link_libraries(blocklauncher ${android_log} ${android_dl})
+
+# Standalone PIE executable; package it under jniLibs so PackageManager extracts it
+# into nativeLibraryDir where Android can execute packaged native programs.
+set(JVM_HELPER_OUTPUT_DIR "${CMAKE_CURRENT_SOURCE_DIR}/../jniLibs/${ANDROID_ABI}")
+file(MAKE_DIRECTORY "${JVM_HELPER_OUTPUT_DIR}")
+
+add_executable(blocklauncher_jvm_helper jvm_helper.c)
+set_target_properties(blocklauncher_jvm_helper PROPERTIES
+    PREFIX ""
+    OUTPUT_NAME "libblocklauncher_jvm_helper.so"
+    SUFFIX ""
+    RUNTIME_OUTPUT_DIRECTORY "${JVM_HELPER_OUTPUT_DIR}"
+)
+target_compile_options(blocklauncher_jvm_helper PRIVATE -Wall -Wextra -Werror)
+target_link_libraries(blocklauncher_jvm_helper ${android_dl})
