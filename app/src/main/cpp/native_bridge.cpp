@@ -394,8 +394,8 @@ Java_com_blocklauncher_app_NativeRuntimeBridge_nativeLaunchJavaVersion(
     env->ReleaseStringUTFChars(output_file_path, raw_output);
 
     // JLI, rather than execve(bin/java), is the Android-compatible entry point.
-    // Configure the runtime search paths before loading only libjli. Let JLI
-    // locate and initialize libjvm itself instead of preloading a second JVM.
+    // Configure the runtime search paths and prime the app linker namespace with
+    // the Android OpenJDK libraries before handing control to JLI.
     const std::string lib_dir = root + "/lib";
     const std::string jli_dir = root + "/lib/jli";
     const std::string jvm_dir = root + "/lib/server";
@@ -473,18 +473,6 @@ Java_com_blocklauncher_app_NativeRuntimeBridge_nativeLaunchJavaVersion(
         return env->NewStringUTF(message.c_str());
     }
 
-    // HotSpot/JLI expects to install its own process signal handlers. The
-    // service is in a dedicated Android app process, so clear inherited ART
-    // handlers there; never perform this operation in the Compose UI process.
-    struct sigaction action {};
-    sigemptyset(&action.sa_mask);
-    action.sa_flags = 0;
-    for (int signal_number = 1; signal_number < NSIG; ++signal_number) {
-        if (signal_number == SIGKILL || signal_number == SIGSTOP) continue;
-        action.sa_handler = (signal_number == SIGSEGV) ? SIG_IGN : SIG_DFL;
-        sigaction(signal_number, &action, nullptr);
-    }
-
     const int capture_fd = open(output_path.c_str(),
                                 O_CREAT | O_TRUNC | O_RDWR | O_CLOEXEC, 0600);
     if (capture_fd < 0) {
@@ -518,12 +506,34 @@ Java_com_blocklauncher_app_NativeRuntimeBridge_nativeLaunchJavaVersion(
     const bool redirected = out_redirected && err_redirected;
 
     int result = -1;
+    std::vector<std::pair<int, struct sigaction>> previous_actions;
     if (redirected) {
+        // HotSpot/JLI installs its own signal handlers. Do this only in the
+        // dedicated service process, while saving ART's previous dispositions.
+        struct sigaction action {};
+        sigemptyset(&action.sa_mask);
+        action.sa_flags = 0;
+        for (int signal_number = 1; signal_number < NSIG; ++signal_number) {
+            if (signal_number == SIGKILL || signal_number == SIGSTOP) continue;
+            struct sigaction previous {};
+            if (sigaction(signal_number, nullptr, &previous) != 0) continue;
+            action.sa_handler = (signal_number == SIGSEGV) ? SIG_IGN : SIG_DFL;
+            if (sigaction(signal_number, &action, nullptr) == 0) {
+                previous_actions.emplace_back(signal_number, previous);
+            }
+        }
+
         result = launch(2, argv, 0, nullptr, 0, nullptr,
                         version.c_str(), dot_version.c_str(),
                         "java", "openjdk", JNI_FALSE, JNI_TRUE, JNI_FALSE, 0);
         fflush(stdout);
         fflush(stderr);
+
+        // A -version launch should return after VM shutdown. Restore Android
+        // ART's original signal dispositions before the service handles Binder again.
+        for (auto it = previous_actions.rbegin(); it != previous_actions.rend(); ++it) {
+            sigaction(it->first, &it->second, nullptr);
+        }
     }
 
     if (out_redirected) dup2(saved_out, STDOUT_FILENO);
