@@ -99,86 +99,74 @@ class JvmProbeService : Service() {
     }
 
     /**
-     * Runs only bin/java as a child process. Android may deny execve from app-private
-     * storage; in that case report the restriction and never invoke JLI inside ART.
+     * Runs JLI in a standalone NDK-built native process from nativeLibraryDir.
+     * HotSpot therefore does not share the Android ART process.
      */
     private fun runJavaVersion(root: File): String {
-        val launcher = File(root, "bin/java")
-        if (!launcher.isFile || !launcher.canExecute()) {
-            return "ОШИБКА • bin/java отсутствует или не разрешён для исполнения."
+        val version = readRuntimeJavaVersion(root)
+            ?: return "ОШИБКА • В release metadata не удалось определить версию Java."
+        val helper = File(applicationInfo.nativeLibraryDir, "libblocklauncher_jvm_helper.so")
+        if (!helper.isFile) {
+            recordProbeEvent("native_helper_missing", helper.absolutePath)
+            return "ОШИБКА • Нативный helper не найден в nativeLibraryDir: " + helper.absolutePath
         }
 
-        val outputFile = File(cacheDir, "java-version-output.txt")
+        val outputFile = File(cacheDir, "native-jvm-helper-output.txt")
         val lib = File(root, "lib")
-        val libraryDirs = listOf(File(lib, "jli"), File(lib, "server"), lib)
-            .filter { it.isDirectory }
-            .joinToString(":") { it.absolutePath }
-        val previousLibraryPath = System.getenv("LD_LIBRARY_PATH").orEmpty()
-        val processBuilder = ProcessBuilder(launcher.absolutePath, "-version")
-            .directory(root)
-            .redirectErrorStream(true)
-            .redirectOutput(outputFile)
-
-        processBuilder.environment().apply {
-            put("JAVA_HOME", root.absolutePath)
-            if (libraryDirs.isNotEmpty()) {
-                put("LD_LIBRARY_PATH", listOf(libraryDirs, previousLibraryPath)
-                    .filter { it.isNotBlank() }.joinToString(":"))
-            }
-        }
+        val libraryDirs = listOf(
+            applicationInfo.nativeLibraryDir,
+            File(lib, "jli").absolutePath,
+            File(lib, "server").absolutePath,
+            lib.absolutePath,
+            System.getenv("LD_LIBRARY_PATH").orEmpty()
+        ).filter { it.isNotBlank() }.joinToString(":")
 
         return try {
             outputFile.delete()
-            val process = processBuilder.start()
-            val finished = process.waitFor(20, java.util.concurrent.TimeUnit.SECONDS)
+            recordProbeEvent("native_helper_start", "path=" + helper.absolutePath + " javaVersion=" + version)
+            val builder = ProcessBuilder(helper.absolutePath, root.absolutePath, version)
+                .directory(root)
+                .redirectErrorStream(true)
+                .redirectOutput(outputFile)
+            builder.environment().apply {
+                put("JAVA_HOME", root.absolutePath)
+                put("JDK_HOME", root.absolutePath)
+                put("LD_LIBRARY_PATH", libraryDirs)
+            }
+            val process = builder.start()
+            val finished = process.waitFor(60, java.util.concurrent.TimeUnit.SECONDS)
             if (!finished) {
                 process.destroyForcibly()
                 process.waitFor(2, java.util.concurrent.TimeUnit.SECONDS)
-                "ОШИБКА • Java -version не завершилась за 20 секунд; дочерний процесс остановлен."
+                recordProbeEvent("native_helper_timeout")
+                "ОШИБКА • Нативный JVM helper не завершился за 60 секунд; процесс остановлен."
             } else {
                 val output = if (outputFile.isFile) {
                     outputFile.inputStream().bufferedReader(Charsets.UTF_8).use { it.readText() }
                         .take(16 * 1024).trim()
                 } else ""
                 val exitCode = process.exitValue()
-                if (exitCode == 0) {
-                    "УСПЕХ • отдельный native-процесс выполнил bin/java -version (код 0)." +
-                        if (output.isNotBlank()) "\n$output" else ""
+                recordProbeEvent("native_helper_exit", "code=" + exitCode + " output=" + output)
+                if (exitCode == 0 && output.contains("version", ignoreCase = true)) {
+                    "УСПЕХ • Java -version выполнена в отдельном нативном процессе (код 0)." +
+                        if (output.isNotBlank()) "\n" + output else ""
                 } else {
-                    "ОШИБКА • дочерний Java-процесс завершился с кодом $exitCode." +
-                        if (output.isNotBlank()) "\n$output" else ""
+                    "ОШИБКА • Нативный JVM helper завершился с кодом " + exitCode + "." +
+                        if (output.isNotBlank()) "\n" + output else ""
                 }
             }
         } catch (error: InterruptedException) {
             Thread.currentThread().interrupt()
-            "ОШИБКА • проверка Java была прервана."
+            "ОШИБКА • Проверка нативного JVM helper была прервана."
         } catch (error: java.io.IOException) {
             val detail = error.message.orEmpty()
-            if (detail.contains("error=13") || detail.contains("Permission denied", ignoreCase = true)) {
-                recordProbeEvent("java_exec_denied", detail)
-                val version = readRuntimeJavaVersion(root)
-                if (version == null) {
-                    "ОГРАНИЧЕНИЕ • Android запретил запуск bin/java (Permission denied); " +
-                        "в release metadata не удалось определить версию для нативного JLI fallback."
-                } else {
-                    recordProbeEvent("native_jli_fallback_started", "javaVersion=$version")
-                    val outputPath = File(cacheDir, "jli-java-version-output.txt").absolutePath
-                    val nativeResult = NativeRuntimeBridge.launchJavaVersion(
-                        root.absolutePath,
-                        version,
-                        outputPath
-                    )
-                    recordProbeEvent("native_jli_fallback_finished", nativeResult)
-                    "Android запретил execve(bin/java); выполнена резервная попытка JLI " +
-                        "в отдельном процессе приложения.\n$nativeResult"
-                }
-            } else {
-                "ОШИБКА • Android не смог запустить bin/java отдельным процессом: " +
-                    "${error.javaClass.simpleName}: ${detail.ifBlank { "без подробностей" }}"
-            }
+            recordProbeEvent("native_helper_exec_failed", detail)
+            "ОШИБКА • Android не смог запустить нативный helper из nativeLibraryDir: " +
+                error.javaClass.simpleName + ": " + detail.ifBlank { "без подробностей" }
         } catch (error: Throwable) {
-            "ОШИБКА • Android не смог запустить bin/java отдельным процессом: " +
-                "${error.javaClass.simpleName}: ${error.message ?: "без подробностей"}"
+            recordProbeEvent("native_helper_unexpected_error", error.stackTraceToString())
+            "ОШИБКА • Нативный JVM helper: " + error.javaClass.simpleName + ": " +
+                (error.message ?: "без подробностей")
         } finally {
             outputFile.delete()
         }
