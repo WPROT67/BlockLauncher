@@ -459,7 +459,6 @@ private fun BlockLauncherScreen() {
                                                         isolatedProbeResult = "Не удалось отправить запрос JVM-процессу: ${error.message}"
                                                         isolatedProbeRunning = false
                                                         runCatching { appContext.unbindService(this) }
-                                                        if (serviceStarted) runCatching { appContext.stopService(serviceIntent) }
                                                     }
                                                 }
 
