@@ -36,6 +36,12 @@ jobs:
       - name: Build debug APK
         run: gradle assembleDebug
 
+      - name: Verify packaged ARM64 JVM helper
+        run: |
+          mkdir -p "$RUNNER_TEMP/blocklauncher-helper"
+          unzip -p app/build/outputs/apk/debug/app-debug.apk lib/arm64-v8a/libblocklauncher_jvm_helper.so > "$RUNNER_TEMP/blocklauncher-helper/libblocklauncher_jvm_helper.so"
+          test -s "$RUNNER_TEMP/blocklauncher-helper/libblocklauncher_jvm_helper.so"
+          readelf -h "$RUNNER_TEMP/blocklauncher-helper/libblocklauncher_jvm_helper.so" | grep -Eq 'Type:.*DYN'
       - name: Upload APK
         uses: actions/upload-artifact@v4
         with:
