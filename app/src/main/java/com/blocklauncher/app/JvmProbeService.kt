@@ -15,7 +15,7 @@ import java.io.File
 
 /**
  * Runs Java runtime diagnostics away from the UI process.
- * A guarded Java -version JLI smoke test may run here; Minecraft is never launched.
+ * Java -version is attempted as a child process; JLI is not invoked inside Android ART.
  */
 class JvmProbeService : Service() {
     private lateinit var worker: HandlerThread
@@ -78,7 +78,7 @@ class JvmProbeService : Service() {
             val bootstrap = runtimeRoot?.let(::inspectBootstrapFiles).orEmpty()
             recordProbeEvent("bootstrap_inspection_finished", bootstrap)
             val javaVersion = if (runtimeRoot != null) {
-                runJavaVersion(runtimeRoot, allowNativeJli = callerPid > 0 && callerPid != servicePid)
+                runJavaVersion(runtimeRoot)
             } else {
                 "Проверка Java пропущена: каталог Runtime не передан."
             }
@@ -102,7 +102,7 @@ class JvmProbeService : Service() {
      * storage, so a dedicated secondary app process may fall back to JLI in-process.
      * The UI process is never allowed to perform this native bootstrap.
      */
-    private fun runJavaVersion(root: File, allowNativeJli: Boolean): String {
+    private fun runJavaVersion(root: File): String {
         val launcher = File(root, "bin/java")
         if (!launcher.isFile || !launcher.canExecute()) {
             return "ОШИБКА • bin/java отсутствует или не разрешён для исполнения."
@@ -155,23 +155,9 @@ class JvmProbeService : Service() {
         } catch (error: java.io.IOException) {
             val detail = error.message.orEmpty()
             if (detail.contains("error=13") || detail.contains("Permission denied", ignoreCase = true)) {
-                if (!allowNativeJli) {
-                    "ОГРАНИЧЕНИЕ • Android запретил запуск bin/java (Permission denied). " +
-                        "Нативный JLI пропущен: отдельный процесс не подтверждён. JVM не запускалась."
-                } else {
-                    val release = File(root, "release").takeIf { it.isFile }
-                        ?.readText(Charsets.UTF_8).orEmpty()
-                    val version = Regex("""JAVA_VERSION="([^"]+)"""")
-                        .find(release)?.groupValues?.getOrNull(1) ?: "17"
-                    val outputPath = File(cacheDir, "jli-java-version-output.txt").absolutePath
-                    val jliResult = NativeRuntimeBridge.launchJavaVersion(
-                        root.absolutePath,
-                        version,
-                        outputPath
-                    )
-                    "ОГРАНИЧЕНИЕ • Android запретил execve(bin/java): Permission denied. " +
-                        "Выполнена резервная проверка JLI в отдельном процессе приложения:\n$jliResult"
-                }
+                "ОГРАНИЧЕНИЕ • Android запретил execve(bin/java): Permission denied. " +
+                    "Резервный JLI bootstrap отключён: вызов JLI внутри процесса ART может завершить весь процесс Android. " +
+                    "Нужен отдельный нативный helper-процесс; JVM пока не запускалась."
             } else {
                 "ОШИБКА • Android не смог запустить bin/java отдельным процессом: " +
                     "${error.javaClass.simpleName}: ${detail.ifBlank { "без подробностей" }}"
