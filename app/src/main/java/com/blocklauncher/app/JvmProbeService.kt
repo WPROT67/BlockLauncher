@@ -116,7 +116,7 @@ class JvmProbeService : Service() {
             "ОШИБКА • проверка Java была прервана."
         } catch (error: Throwable) {
             "ОШИБКА • Android не смог запустить bin/java отдельным процессом: " +
-                "\${error.javaClass.simpleName}: \${error.message ?: "без подробностей"}"
+                "${error.javaClass.simpleName}: ${error.message ?: "без подробностей"}"
         } finally {
             outputFile.delete()
         }
