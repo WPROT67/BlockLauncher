@@ -442,6 +442,7 @@ private fun BlockLauncherScreen() {
                                                     ?: "Отдельный процесс не вернул результат."
                                                 isolatedProbeRunning = false
                                                 runCatching { appContext.unbindService(connection) }
+                                                runCatching { appContext.stopService(serviceIntent) }
                                                 true
                                             })
                                             connection = object : ServiceConnection {
@@ -480,12 +481,18 @@ private fun BlockLauncherScreen() {
                                                     "сервис не найден PackageManager: ${error.javaClass.simpleName}: ${error.message}"
                                                 }
                                             )
-                                            val boundResult = runCatching {
-                                                appContext.bindService(
-                                                    serviceIntent,
-                                                    connection,
-                                                    Context.BIND_AUTO_CREATE
-                                                )
+                                            // Start explicitly before binding: some Android builds fail to create a fresh secondary process from BIND_AUTO_CREATE alone.
+                                            val startResult = runCatching { appContext.startService(serviceIntent) }
+                                            val boundResult = if (startResult.isSuccess && startResult.getOrNull() != null) {
+                                                runCatching {
+                                                    appContext.bindService(
+                                                        serviceIntent,
+                                                        connection,
+                                                        Context.BIND_AUTO_CREATE
+                                                    )
+                                                }
+                                            } else {
+                                                Result.success(false)
                                             }
                                             val bound = boundResult.getOrDefault(false)
                                             if (!bound) {
@@ -498,7 +505,9 @@ private fun BlockLauncherScreen() {
                                                 val bindError = boundResult.exceptionOrNull()?.let {
                                                     " Ошибка bindService: ${it.javaClass.simpleName}: ${it.message}"
                                                 }.orEmpty()
-                                                isolatedProbeResult = "Не удалось подключить JVM-сервис: $serviceState; $resolveState; bindService=${boundResult.getOrNull()}.$bindError"
+                                                val startError = startResult.exceptionOrNull()?.let { " Ошибка startService: ${it.javaClass.simpleName}: ${it.message}" } ?: if (startResult.getOrNull() == null) " startService вернул null." else ""
+                                                isolatedProbeResult = "Не удалось подключить JVM-сервис: $serviceState; $resolveState; startService=${startResult.getOrNull()}.$startError bindService=${boundResult.getOrNull()}.$bindError"
+                                                runCatching { appContext.stopService(serviceIntent) }
                                             }
                                         },
                                         enabled = !isolatedProbeRunning && runtimeDiagnostic?.installed == true,
