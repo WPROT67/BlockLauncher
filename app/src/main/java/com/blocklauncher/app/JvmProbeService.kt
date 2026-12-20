@@ -39,44 +39,22 @@ class JvmProbeService : Service() {
             }
             val runtimeRoot = runtimePath?.takeIf { it.isNotBlank() }?.let(::File)
             val bootstrap = runtimeRoot?.let(::inspectBootstrapFiles).orEmpty()
-            val javaVersion = runtimeRoot?.let(::probeJavaVersionViaJli)
-                ?: "Запуск bin/java пропущен: каталог Runtime не передан."
+            val javaVersion = if (runtimeRoot != null) {
+                "БЕЗОПАСНЫЙ РЕЖИМ • JLI_Launch пока не вызывается. Предыдущий эксперимент с запуском Java завершился аварийным состоянием процесса Android; сначала требуется отдельный проверенный bootstrap."
+            } else {
+                "Проверка JLI пропущена: каталог Runtime не передан."
+            }
             val response = Message.obtain(null, MSG_RESULT).apply {
                 data = Bundle().apply {
                     putString(
                         KEY_RESULT,
-                        "$processInfo\nОтдельный процесс • PID ${Process.myPid()}\n$diagnostic\n\nПодготовка Java bootstrap:\n$bootstrap\n\nПроверка Java через нативный JLI в отдельном процессе:\n$javaVersion"
+                        "$processInfo\nОтдельный процесс • PID ${Process.myPid()}\n$diagnostic\n\nПодготовка Java bootstrap:\n$bootstrap\n\nСтатус запуска Java:\n$javaVersion"
                     )
                 }
             }
             runCatching { request.replyTo?.send(response) }
             true
         })
-    }
-
-    /**
-     * Calls the runtime's JLI entry point from this dedicated service process.
-     * This avoids execve(bin/java), which Android denied with EACCES on-device.
-     * A native/JVM crash is contained to :jvm_probe, not the UI process.
-     */
-    private fun probeJavaVersionViaJli(root: File): String {
-        val launcher = File(root, "bin/java")
-        if (!launcher.isFile || !launcher.canExecute()) {
-            return "ОШИБКА • bin/java отсутствует или не имеет права на исполнение."
-        }
-        val release = File(root, "release")
-        val version = Regex("""JAVA_VERSION="([^"]+)"""")
-            .find(runCatching { release.readText(Charsets.UTF_8) }.getOrDefault(""))
-            ?.groupValues?.getOrNull(1)
-            ?: return "ОШИБКА • В release не найдена JAVA_VERSION для JLI."
-        val outputFile = File(cacheDir, "jli-version-${System.nanoTime()}.txt")
-        return try {
-            NativeRuntimeBridge.launchJavaVersion(root.absolutePath, version, outputFile.absolutePath)
-        } catch (error: Exception) {
-            "ОШИБКА • Нативный JLI: ${error.javaClass.simpleName}: ${error.message ?: "без подробностей"}"
-        } finally {
-            outputFile.delete()
-        }
     }
 
     private fun inspectBootstrapFiles(root: File): String {
