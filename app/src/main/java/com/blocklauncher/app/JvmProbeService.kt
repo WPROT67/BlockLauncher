@@ -156,7 +156,7 @@ class JvmProbeService : Service() {
             )
             if (result.contains("УСПЕХ")) {
                 "УСПЕХ • execve bin/java запрещён Android; резервный JLI bootstrap " +
-                    "выполнен в отдельном процессе.\\n$result"
+                    "выполнен в отдельном процессе.\n$result"
             } else {
                 "ОШИБКА • execve bin/java запрещён Android ($execError). " +
                     "Резервный JLI bootstrap не прошёл:\\n$result"
