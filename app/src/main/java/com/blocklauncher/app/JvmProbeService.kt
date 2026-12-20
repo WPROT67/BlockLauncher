@@ -117,18 +117,9 @@ class JvmProbeService : Service() {
         } catch (error: java.io.IOException) {
             val detail = error.message.orEmpty()
             if (detail.contains("error=13") || detail.contains("Permission denied", ignoreCase = true)) {
-                // This service runs in :jvm_probe_exec, separate from the UI process.
-                // If Android denies execve, try the runtime's JLI entry point in this
-                // disposable process. A native crash must not take down the launcher UI.
-                val javaVersion = root.parentFile?.name
-                    ?.takeIf { it.matches(Regex("\\d+")) } ?: "17"
-                val jliOutput = NativeRuntimeBridge.launchJavaVersion(
-                    root.absolutePath,
-                    javaVersion,
-                    File(cacheDir, "jli-java-version.txt").absolutePath
-                )
-                "ИНФО • execve bin/java запрещён Android (Permission denied). " +
-                    "Выполнена резервная попытка JLI внутри отдельного процесса.\\n$jliOutput"
+                "ОГРАНИЧЕНИЕ • Android запретил execve bin/java (Permission denied). " +
+                    "Нативный JLI fallback временно отключён для защиты процесса диагностики; " +
+                    "JVM не запускалась."
             } else {
                 "ОШИБКА • Android не смог запустить bin/java отдельным процессом: " +
                     "${error.javaClass.simpleName}: ${detail.ifBlank { "без подробностей" }}"
