@@ -591,7 +591,7 @@ private fun BlockLauncherScreen() {
                                         Text(it, color = if (it.contains("УСПЕХ")) Color(0xFF9FE0A5) else Color(0xFFFFC078), fontSize = 11.sp)
                                     }
                                     Text(
-                                        "Сервис пробует bin/java -version как дочерний процесс. Если Android запрещает execve, сообщает об ограничении и не вызывает JLI внутри ART, чтобы не аварийно завершать процесс.",
+                                        "Сервис запускает отдельный NDK-native helper из nativeLibraryDir. Helper вызывает JLI вне Android ART; интерфейс остаётся в отдельном процессе.",
                                         color = Color(0xFFB7C9BA), fontSize = 11.sp
                                     )
                                 }
@@ -754,7 +754,7 @@ private fun BlockLauncherScreen() {
                     Text("Настройки", color = if (currentPage == "settings") Color.White else Color(0xFF8DA494))
                 }
             }
-            Text("BlockLauncher 0.14.16 • Android", modifier = Modifier.align(Alignment.CenterHorizontally), color = Color(0xFF718477), fontSize = 10.sp)
+            Text("BlockLauncher 0.14.17 • Android", modifier = Modifier.align(Alignment.CenterHorizontally), color = Color(0xFF718477), fontSize = 10.sp)
         }
     }
 }
