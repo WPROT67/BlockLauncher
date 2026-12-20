@@ -21,11 +21,43 @@ class JvmProbeService : Service() {
     private lateinit var worker: HandlerThread
     private lateinit var messenger: Messenger
 
+    private fun recordProbeEvent(stage: String, detail: String = "") {
+        runCatching {
+            val file = File(filesDir, "jvm_probe_diagnostics.log")
+            synchronized(JvmProbeService::class.java) {
+                file.appendText(
+                    "${System.currentTimeMillis()} pid=${Process.myPid()} thread=${Thread.currentThread().name} stage=$stage ${detail.take(3000)}\\n",
+                    Charsets.UTF_8
+                )
+                if (file.length() > 64 * 1024) {
+                    val tail = file.readLines(Charsets.UTF_8).takeLast(120)
+                    file.writeText(tail.joinToString("\\n", postfix = "\\n"), Charsets.UTF_8)
+                }
+            }
+        }
+    }
+
     override fun onCreate() {
         super.onCreate()
+        recordProbeEvent("service_onCreate", "process=${android.app.Application.getProcessName()}")
+        val previousHandler = Thread.getDefaultUncaughtExceptionHandler()
+        Thread.setDefaultUncaughtExceptionHandler { thread, error ->
+            recordProbeEvent(
+                "uncaught_exception",
+                "thread=${thread.name} type=${error.javaClass.name} message=${error.message}\\n" +
+                    error.stackTraceToString()
+            )
+            if (previousHandler != null) {
+                previousHandler.uncaughtException(thread, error)
+            } else {
+                Process.killProcess(Process.myPid())
+                kotlin.system.exitProcess(10)
+            }
+        }
         worker = HandlerThread("BlockLauncher-JVM-Probe").apply { start() }
         messenger = Messenger(Handler(worker.looper) { request ->
             if (request.what != MSG_PROBE) return@Handler false
+            recordProbeEvent("probe_request", "callerPid=${request.data.getInt(KEY_CALLER_PID, -1)}")
             val callerPid = request.data.getInt(KEY_CALLER_PID, -1)
             val servicePid = Process.myPid()
             val processInfo = when {
@@ -37,15 +69,20 @@ class JvmProbeService : Service() {
             val diagnostic = if (runtimePath.isNullOrBlank()) {
                 "Каталог Runtime не передан отдельному процессу."
             } else {
-                NativeRuntimeBridge.probeJvm(runtimePath)
+                NativeRuntimeBridge.probeJvm(runtimePath).also {
+                    recordProbeEvent("native_probe_finished", it)
+                }
             }
+            recordProbeEvent("bootstrap_inspection_started")
             val runtimeRoot = runtimePath?.takeIf { it.isNotBlank() }?.let(::File)
             val bootstrap = runtimeRoot?.let(::inspectBootstrapFiles).orEmpty()
+            recordProbeEvent("bootstrap_inspection_finished", bootstrap)
             val javaVersion = if (runtimeRoot != null) {
                 runJavaVersion(runtimeRoot, allowNativeJli = callerPid > 0 && callerPid != servicePid)
             } else {
                 "Проверка Java пропущена: каталог Runtime не передан."
             }
+            recordProbeEvent("java_version_finished", javaVersion)
             val response = Message.obtain(null, MSG_RESULT).apply {
                 data = Bundle().apply {
                     putString(
@@ -55,6 +92,7 @@ class JvmProbeService : Service() {
                 }
             }
             runCatching { request.replyTo?.send(response) }
+            recordProbeEvent("response_sent")
             true
         })
     }
