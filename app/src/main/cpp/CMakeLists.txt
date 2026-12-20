@@ -9,6 +9,8 @@ add_library(
 
 find_library(android_log log)
 find_library(android_dl dl)
+find_library(android_egl EGL)
+find_library(android_gles GLESv3)
 
 target_compile_features(blocklauncher PRIVATE cxx_std_17)
 target_compile_options(blocklauncher PRIVATE -Wall -Wextra -Werror)
@@ -27,4 +29,4 @@ set_target_properties(blocklauncher_jvm_helper PROPERTIES
     RUNTIME_OUTPUT_DIRECTORY "${JVM_HELPER_OUTPUT_DIR}"
 )
 target_compile_options(blocklauncher_jvm_helper PRIVATE -Wall -Wextra -Werror)
-target_link_libraries(blocklauncher_jvm_helper ${android_dl})
+target_link_libraries(blocklauncher_jvm_helper ${android_dl} ${android_egl} ${android_gles})
