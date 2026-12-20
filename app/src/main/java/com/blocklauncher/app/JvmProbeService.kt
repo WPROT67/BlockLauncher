@@ -291,7 +291,10 @@ class JvmProbeService : Service() {
         )
     }
 
-    override fun onBind(intent: Intent?): IBinder = messenger.binder
+    override fun onBind(intent: Intent?): IBinder {
+        recordProbeEvent("service_onBind", "intent=${intent?.component?.flattenToShortString() ?: "null"}")
+        return messenger.binder
+    }
 
     override fun onDestroy() {
         worker.quitSafely()
