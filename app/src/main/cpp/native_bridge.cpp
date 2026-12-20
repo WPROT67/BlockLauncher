@@ -549,7 +549,6 @@ Java_com_blocklauncher_app_NativeRuntimeBridge_nativeLaunchJavaVersion(
     std::string response;
     if (!redirected) {
         response = "ОШИБКА • Не удалось перенаправить вывод JLI.";
-        dlclose(jli_handle);
     } else {
         response = "JLI_Launch завершилась с кодом " + std::to_string(result) + ".";
         if (!output.empty()) response += "\n" + output;
