@@ -1,6 +1,9 @@
 package com.blocklauncher.app
 
+import android.app.ActivityManager
+import android.app.ApplicationExitInfo
 import android.content.Context
+import android.os.Build
 import android.content.ComponentName
 import android.content.Intent
 import android.content.ServiceConnection
@@ -64,6 +67,52 @@ private val Background = Color(0xFF111A16)
 private val Panel = Color(0xFF233D2B)
 private val Accent = Color(0xFF438C4C)
 private const val PREFS = "block_launcher_settings"
+
+private fun collectJvmProbeFailureDetails(context: Context): String {
+    val sections = mutableListOf<String>()
+    val journal = java.io.File(context.filesDir, "jvm_probe_diagnostics.log")
+    if (journal.isFile) {
+        val recent = runCatching {
+            journal.readLines(Charsets.UTF_8).takeLast(18).joinToString("\\n")
+        }.getOrDefault("")
+        if (recent.isNotBlank()) sections += "Журнал JVM-процесса (последние события):\\n$recent"
+    } else {
+        sections += "Журнал JVM-процесса пока не создан: процесс мог завершиться до запуска кода сервиса."
+    }
+
+    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
+        val exits = runCatching {
+            (context.getSystemService(Context.ACTIVITY_SERVICE) as ActivityManager)
+                .getHistoricalProcessExitReasons(context.packageName, 0, 12)
+                .filter { it.processName.contains(":jvm_probe") }
+                .take(4)
+        }.getOrDefault(emptyList())
+        if (exits.isEmpty()) {
+            sections += "История Android: система не вернула записи для процесса JVM-сервиса."
+        } else {
+            val descriptions = exits.map { info ->
+                val reason = when (info.reason) {
+                    ApplicationExitInfo.REASON_CRASH -> "CRASH"
+                    ApplicationExitInfo.REASON_CRASH_NATIVE -> "CRASH_NATIVE"
+                    ApplicationExitInfo.REASON_ANR -> "ANR"
+                    ApplicationExitInfo.REASON_LOW_MEMORY -> "LOW_MEMORY"
+                    ApplicationExitInfo.REASON_EXIT_SELF -> "EXIT_SELF"
+                    ApplicationExitInfo.REASON_SIGNALED -> "SIGNALED"
+                    ApplicationExitInfo.REASON_INITIALIZATION_FAILURE -> "INITIALIZATION_FAILURE"
+                    ApplicationExitInfo.REASON_PERMISSION_CHANGE -> "PERMISSION_CHANGE"
+                    else -> "OTHER(${info.reason})"
+                }
+                "process=${info.processName}; reason=$reason; status=${info.status}; " +
+                    "importance=${info.importance}; timestamp=${info.timestamp}; " +
+                    "description=${info.description ?: "нет"}"
+            }
+            sections += "История завершения Android:\\n" + descriptions.joinToString("\\n")
+        }
+    } else {
+        sections += "История завершения процесса недоступна на Android ниже 11."
+    }
+    return sections.joinToString("\\n\\n").take(12000)
+}
 
 class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -506,7 +555,8 @@ private fun BlockLauncherScreen() {
                                                     " Ошибка bindService: ${it.javaClass.simpleName}: ${it.message}"
                                                 }.orEmpty()
                                                 val startError = startResult.exceptionOrNull()?.let { " Ошибка startService: ${it.javaClass.simpleName}: ${it.message}" } ?: if (startResult.getOrNull() == null) " startService вернул null." else ""
-                                                isolatedProbeResult = "Не удалось подключить JVM-сервис: $serviceState; $resolveState; startService=${startResult.getOrNull()}.$startError bindService=${boundResult.getOrNull()}.$bindError"
+                                                val failureDetails = collectJvmProbeFailureDetails(appContext)
+                                                isolatedProbeResult = "Не удалось подключить JVM-сервис: $serviceState; $resolveState; startService=${startResult.getOrNull()}.$startError bindService=${boundResult.getOrNull()}.$bindError\\n\\n$failureDetails"
                                                 runCatching { appContext.stopService(serviceIntent) }
                                             }
                                         },
