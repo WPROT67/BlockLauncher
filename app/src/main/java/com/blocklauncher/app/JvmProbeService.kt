@@ -15,7 +15,7 @@ import java.io.File
 
 /**
  * Runs Java runtime diagnostics away from the UI process.
- * It may invoke JLI with -version in this dedicated process; it does not launch Minecraft.
+ * It performs non-invasive runtime checks only; it never invokes JLI or launches Minecraft.
  */
 class JvmProbeService : Service() {
     private lateinit var worker: HandlerThread
@@ -61,8 +61,8 @@ class JvmProbeService : Service() {
 
     /**
      * Tries the Android OpenJDK launcher as a child OS process first.
-     * If Android denies execve, report the platform restriction without calling JLI
-     * inside an ART-hosted process. This avoids destabilizing the diagnostic service.
+     * If Android denies execve, report the platform restriction. Do not invoke JLI
+     * inside an ART-hosted process: this can destabilize or kill the service process.
      */
     private fun runJavaVersion(root: File): String {
         val launcher = File(root, "bin/java")
@@ -117,9 +117,9 @@ class JvmProbeService : Service() {
         } catch (error: java.io.IOException) {
             val detail = error.message.orEmpty()
             if (detail.contains("error=13") || detail.contains("Permission denied", ignoreCase = true)) {
-                // This service runs in :jvm_probe_safe, a dedicated app process rather than UI.
-                // The native launcher uses libjli directly and has a hard process watchdog.
-                runNativeJliVersion(root)
+                "ОГРАНИЧЕНИЕ • Android запретил запуск bin/java (Permission denied). " +
+                    "Нативный JLI bootstrap отключён: его запуск внутри процесса Android " +
+                    "может завершить процесс диагностики. JVM не запускалась."
             } else {
                 "ОШИБКА • Android не смог запустить bin/java отдельным процессом: " +
                     "${error.javaClass.simpleName}: ${detail.ifBlank { "без подробностей" }}"
@@ -128,48 +128,6 @@ class JvmProbeService : Service() {
             "ОШИБКА • Android не смог запустить bin/java отдельным процессом: " +
                 "${error.javaClass.simpleName}: ${error.message ?: "без подробностей"}"
         } finally {
-            outputFile.delete()
-        }
-    }
-
-    /**
-     * Runs JLI -version in the dedicated :jvm_probe_safe process.
-     * A watchdog kills only this disposable service process if native bootstrap hangs.
-     */
-    private fun runNativeJliVersion(root: File): String {
-        val release = runCatching { File(root, "release").readText(Charsets.UTF_8) }
-            .getOrElse { return "ОГРАНИЧЕНИЕ • execve запрещён Android; не удалось прочитать release metadata: ${it.message}" }
-        val version = Regex("""JAVA_VERSION="([^"]+)"""").find(release)?.groupValues?.get(1)
-            ?: return "ОГРАНИЧЕНИЕ • execve запрещён Android; в release metadata нет JAVA_VERSION."
-        val outputFile = File(cacheDir, "java-jli-version-output.txt")
-        val completed = java.util.concurrent.atomic.AtomicBoolean(false)
-        val watchdog = Thread({
-            try {
-                Thread.sleep(45_000)
-                if (!completed.get()) Process.killProcess(Process.myPid())
-            } catch (_: InterruptedException) {
-                // JLI completed before the watchdog deadline.
-            }
-        }, "BlockLauncher-JLI-Watchdog").apply {
-            isDaemon = true
-            start()
-        }
-        return try {
-            val result = NativeRuntimeBridge.launchJavaVersion(
-                root.absolutePath,
-                version,
-                outputFile.absolutePath
-            )
-            if (result.startsWith("УСПЕХ")) {
-                result
-            } else {
-                "ОШИБКА • execve запрещён Android; резервный JLI bootstrap не прошёл. JVM не подтверждена.\n$result"
-            }
-        } catch (error: Throwable) {
-            "ОШИБКА • execve запрещён Android; JLI bootstrap завершился исключением: ${error.javaClass.simpleName}: ${error.message ?: "без подробностей"}"
-        } finally {
-            completed.set(true)
-            watchdog.interrupt()
             outputFile.delete()
         }
     }
