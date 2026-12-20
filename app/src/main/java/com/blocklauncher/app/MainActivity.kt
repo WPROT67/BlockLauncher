@@ -162,6 +162,8 @@ private fun BlockLauncherScreen() {
     var jvmProbeResult by remember { mutableStateOf<String?>(null) }
     var isolatedProbeRunning by remember { mutableStateOf(false) }
     var isolatedProbeResult by remember { mutableStateOf<String?>(null) }
+    var launchCheckRunning by remember { mutableStateOf(false) }
+    var launchReadinessText by remember { mutableStateOf<String?>(null) }
     val scope = rememberCoroutineScope()
 
     fun saveVersions() {
@@ -716,7 +718,43 @@ private fun BlockLauncherScreen() {
                         }
                         Button(
                             onClick = {
-                                statusMessage = "Игровой движок ещё не подключён. Версия $selectedVersion сохранена, но запуск игры пока недоступен."
+                                scope.launch {
+                                    launchCheckRunning = true
+                                    launchReadinessText = null
+                                    try {
+                                        val catalog = MinecraftRepository.fetchVersions()
+                                        val selected = catalog.firstOrNull { it.id == selectedVersion }
+                                            ?: error("Версия " + selectedVersion + " не найдена в каталоге Mojang.")
+                                        val result = MinecraftLaunchPlanner.inspect(context, selected, ramGb.toInt())
+                                        launchReadinessText = result.summary()
+                                        statusMessage = if (result.blockers.isEmpty()) {
+                                            "Подготовка версии " + selected.id + " прошла все проверки."
+                                        } else {
+                                            "Найдены препятствия для запуска Minecraft: " + result.blockers.size + "."
+                                        }
+                                    } catch (error: Exception) {
+                                        launchReadinessText = "Проверка не завершена: " +
+                                            (error.message ?: error.javaClass.simpleName)
+                                    } finally {
+                                        launchCheckRunning = false
+                                    }
+                                }
+                            },
+                            enabled = !launchCheckRunning,
+                            modifier = Modifier.fillMaxWidth(),
+                            shape = RoundedCornerShape(16.dp),
+                            colors = ButtonDefaults.buttonColors(containerColor = Color(0xFF34463A))
+                        ) {
+                            Text(if (launchCheckRunning) "Проверяю файлы Minecraft..." else "ПРОВЕРИТЬ ГОТОВНОСТЬ MINECRAFT")
+                        }
+                        launchReadinessText?.let { result ->
+                            Card(colors = CardDefaults.cardColors(containerColor = Panel)) {
+                                Text(result, modifier = Modifier.padding(14.dp), color = Color(0xFFD4E4D6), fontSize = 12.sp)
+                            }
+                        }
+                        Button(
+                            onClick = {
+                                statusMessage = "Java 17 уже запускается. Для запуска Minecraft ещё нужен Android-графический backend LWJGL/OpenGL и подготовленный игровой сеанс."
                             },
                             modifier = Modifier.fillMaxWidth().height(58.dp),
                             shape = RoundedCornerShape(16.dp),
@@ -730,9 +768,9 @@ private fun BlockLauncherScreen() {
                             Text(statusMessage, modifier = Modifier.padding(14.dp), color = Color(0xFFD4E4D6), fontSize = 13.sp)
                         }
                         Text("Что уже работает", color = Color.White, fontWeight = FontWeight.Bold, fontSize = 17.sp)
-                        Text("• Локальный список версий\n• Добавление и удаление записей версий\n• Сохранение выбранной версии\n• Сохранение настройки RAM", color = Color(0xFFB7C9BA), lineHeight = 22.sp)
+                        Text("• Каталог официальных версий Mojang\n• Загрузка и проверка клиентского JAR\n• Загрузка библиотек и игровых ресурсов\n• Android Java 17 запускается в отдельном native-процессе", color = Color(0xFFB7C9BA), lineHeight = 22.sp)
                         Text("Что ещё предстоит подключить", color = Color.White, fontWeight = FontWeight.Bold, fontSize = 17.sp)
-                        Text("Загрузка файлов Minecraft, вход Microsoft, Java Runtime и графический запуск игры.", color = Color(0xFFB7C9BA))
+                        Text("Android-графический backend LWJGL/OpenGL, Microsoft-авторизацию и полный игровой сеанс.", color = Color(0xFFB7C9BA))
                     }
                 }
             }
@@ -754,7 +792,7 @@ private fun BlockLauncherScreen() {
                     Text("Настройки", color = if (currentPage == "settings") Color.White else Color(0xFF8DA494))
                 }
             }
-            Text("BlockLauncher 0.14.18 • Android", modifier = Modifier.align(Alignment.CenterHorizontally), color = Color(0xFF718477), fontSize = 10.sp)
+            Text("BlockLauncher 0.14.19 • Android", modifier = Modifier.align(Alignment.CenterHorizontally), color = Color(0xFF718477), fontSize = 10.sp)
         }
     }
 }
