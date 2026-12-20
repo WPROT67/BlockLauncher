@@ -26,12 +26,12 @@ class JvmProbeService : Service() {
             val file = File(filesDir, "jvm_probe_diagnostics.log")
             synchronized(JvmProbeService::class.java) {
                 file.appendText(
-                    "${System.currentTimeMillis()} pid=${Process.myPid()} thread=${Thread.currentThread().name} stage=$stage ${detail.take(3000)}\\n",
+                    "${System.currentTimeMillis()} pid=${Process.myPid()} thread=${Thread.currentThread().name} stage=$stage ${detail.take(3000)}\n",
                     Charsets.UTF_8
                 )
                 if (file.length() > 64 * 1024) {
                     val tail = file.readLines(Charsets.UTF_8).takeLast(120)
-                    file.writeText(tail.joinToString("\\n", postfix = "\\n"), Charsets.UTF_8)
+                    file.writeText(tail.joinToString("\n", postfix = "\n"), Charsets.UTF_8)
                 }
             }
         }
@@ -44,7 +44,7 @@ class JvmProbeService : Service() {
         Thread.setDefaultUncaughtExceptionHandler { thread, error ->
             recordProbeEvent(
                 "uncaught_exception",
-                "thread=${thread.name} type=${error.javaClass.name} message=${error.message}\\n" +
+                "thread=${thread.name} type=${error.javaClass.name} message=${error.message}\n" +
                     error.stackTraceToString()
             )
             if (previousHandler != null) {
