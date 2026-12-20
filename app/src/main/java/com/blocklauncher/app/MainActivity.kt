@@ -166,6 +166,8 @@ private fun BlockLauncherScreen() {
     var isolatedProbeResult by remember { mutableStateOf<String?>(null) }
     var launchCheckRunning by remember { mutableStateOf(false) }
     var launchReadinessText by remember { mutableStateOf<String?>(null) }
+    var graphicsProbeRunning by remember { mutableStateOf(false) }
+    var graphicsProbeResult by remember { mutableStateOf<String?>(null) }
     val scope = rememberCoroutineScope()
 
     fun saveVersions() {
@@ -418,6 +420,29 @@ private fun BlockLauncherScreen() {
                                 Text("Текущая конфигурация", color = Color.White, fontWeight = FontWeight.SemiBold)
                                 Text("Версия: $selectedVersion", color = Color(0xFFB7C9BA))
                                 Text("Память: ${ramGb.toInt()} ГБ", color = Color(0xFFB7C9BA))
+                            }
+                        }
+                        Card(colors = CardDefaults.cardColors(containerColor = Panel), shape = RoundedCornerShape(16.dp)) {
+                            Column(Modifier.fillMaxWidth().padding(18.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                                Text("Графика Android • EGL / OpenGL ES", color = Color.White, fontSize = 17.sp, fontWeight = FontWeight.SemiBold)
+                                Text("Сначала проверим реальный GPU-драйвер и доступную версию OpenGL ES. Это диагностика перед подключением игрового графического backend.", color = Color(0xFFB7C9BA), fontSize = 12.sp)
+                                Button(
+                                    onClick = {
+                                        scope.launch {
+                                            graphicsProbeRunning = true
+                                            graphicsProbeResult = null
+                                            graphicsProbeResult = AndroidGraphicsDiagnostics.inspect()
+                                            graphicsProbeRunning = false
+                                        }
+                                    },
+                                    enabled = !graphicsProbeRunning,
+                                    colors = ButtonDefaults.buttonColors(containerColor = Color(0xFF34463A))
+                                ) {
+                                    Text(if (graphicsProbeRunning) "Проверяю GPU..." else "Проверить графику Android")
+                                }
+                                graphicsProbeResult?.let {
+                                    Text(it, color = if (it.startsWith("Проверка Android")) Color(0xFF9FE0A5) else Color(0xFFFFC078), fontSize = 11.sp)
+                                }
                             }
                         }
                         Card(colors = CardDefaults.cardColors(containerColor = Panel), shape = RoundedCornerShape(16.dp)) {
@@ -847,7 +872,7 @@ private fun BlockLauncherScreen() {
                     Text("Настройки", color = if (currentPage == "settings") Color.White else Color(0xFF8DA494))
                 }
             }
-            Text("BlockLauncher 0.14.20 • Android", modifier = Modifier.align(Alignment.CenterHorizontally), color = Color(0xFF718477), fontSize = 10.sp)
+            Text("BlockLauncher 0.14.21 • Android", modifier = Modifier.align(Alignment.CenterHorizontally), color = Color(0xFF718477), fontSize = 10.sp)
         }
     }
 }
