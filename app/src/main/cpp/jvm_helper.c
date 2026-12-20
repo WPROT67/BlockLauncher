@@ -141,6 +141,23 @@ int main(int argc, char **argv) {
         return 75;
     }
 
+    /*
+     * JLI_Launch's Unix launcher checks LD_LIBRARY_PATH and re-execs
+     * $JAVA_HOME/bin/java when it finds lib/server/libjvm.so in that variable.
+     * Android denies execve from the app-private Runtime directory.
+     *
+     * The dynamic linker already consumed LD_LIBRARY_PATH when this helper
+     * process started, and the required Runtime libraries are explicitly
+     * loaded above with absolute paths. Clear the variable before JLI_Launch
+     * so OpenJDK initializes the VM in this process instead of re-execing bin/java.
+     */
+    if (unsetenv("LD_LIBRARY_PATH") != 0) {
+        fprintf(stderr, "HELPER_ERROR unable to clear LD_LIBRARY_PATH: %s\n", strerror(errno));
+        return 76;
+    }
+    printf("BLOCKLAUNCHER_LD_LIBRARY_PATH_CLEARED_BEFORE_JLI\n");
+    fflush(stdout);
+
     char dot_version[128];
     build_dot_version(full_version, dot_version, sizeof(dot_version));
     char java_name[] = "java";
