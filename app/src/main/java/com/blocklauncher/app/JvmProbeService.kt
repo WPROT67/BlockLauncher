@@ -117,7 +117,9 @@ class JvmProbeService : Service() {
         } catch (error: java.io.IOException) {
             val detail = error.message.orEmpty()
             if (detail.contains("error=13") || detail.contains("Permission denied", ignoreCase = true)) {
-                runJliFallback(root, detail)
+                "ОШИБКА • Android запретил execve bin/java (Permission denied). " +
+                    "JLI fallback отключён, чтобы не допустить аварийного завершения JVM-сервиса. " +
+                    "Нужен безопасный Android-compatible bootstrap. $detail"
             } else {
                 "ОШИБКА • Android не смог запустить bin/java отдельным процессом: " +
                     "${error.javaClass.simpleName}: ${detail.ifBlank { "без подробностей" }}"
@@ -127,46 +129,6 @@ class JvmProbeService : Service() {
                 "${error.javaClass.simpleName}: ${error.message ?: "без подробностей"}"
         } finally {
             outputFile.delete()
-        }
-    }
-
-    /**
-     * Android may deny execve for binaries extracted into the app's writable filesDir.
-     * In that case, try the already-linked JLI entry point inside this dedicated
-     * :jvm_probe_safe process. A native/JVM failure is contained to this service process,
-     * not the Compose UI process.
-     */
-    private fun runJliFallback(root: File, execError: String): String {
-        val release = File(root, "release")
-        val version = if (release.isFile) {
-            Regex("""JAVA_VERSION="([^"]+)"""").find(release.readText(Charsets.UTF_8))
-                ?.groupValues?.getOrNull(1)
-        } else null
-        if (version.isNullOrBlank()) {
-            return "ОШИБКА • Android запретил execve (Permission denied), " +
-                "а в Runtime не удалось определить JAVA_VERSION для JLI. $execError"
-        }
-
-        val output = File(cacheDir, "jli-java-version.txt")
-        return try {
-            val result = NativeRuntimeBridge.launchJavaVersion(
-                root.absolutePath,
-                version,
-                output.absolutePath
-            )
-            if (result.contains("УСПЕХ")) {
-                "УСПЕХ • execve bin/java запрещён Android; резервный JLI bootstrap " +
-                    "выполнен в отдельном процессе.\n$result"
-            } else {
-                "ОШИБКА • execve bin/java запрещён Android ($execError). " +
-                    "Резервный JLI bootstrap не прошёл:\\n$result"
-            }
-        } catch (error: Throwable) {
-            "ОШИБКА • execve bin/java запрещён Android ($execError). " +
-                "JLI fallback завершился ошибкой: ${error.javaClass.simpleName}: " +
-                "${error.message ?: "без подробностей"}"
-        } finally {
-            output.delete()
         }
     }
 
