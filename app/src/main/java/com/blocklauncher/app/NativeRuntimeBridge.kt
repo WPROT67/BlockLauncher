@@ -3,7 +3,7 @@ package com.blocklauncher.app
 /**
  * JNI bridge for Android runtime diagnostics and the isolated native JLI probe.
  *
- * JLI is invoked only by the dedicated :jvm_probe service process.
+ * JLI is invoked only by the dedicated :jvm_probe_safe service process, isolated from the UI process.
  */
 object NativeRuntimeBridge {
     fun diagnostics(): String = runCatching {
