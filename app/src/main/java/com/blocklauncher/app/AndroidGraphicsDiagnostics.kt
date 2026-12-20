@@ -59,6 +59,24 @@ object AndroidGraphicsDiagnostics {
             val renderer = GLES20.glGetString(GLES20.GL_RENDERER) ?: "неизвестен"
             val version = GLES20.glGetString(GLES20.GL_VERSION) ?: "неизвестна"
             val extensions = GLES20.glGetString(GLES20.GL_EXTENSIONS).orEmpty()
+            val extensionSet = extensions.split(' ').filter { it.isNotBlank() }.toSet()
+            fun hasExtension(name: String): Boolean = name in extensionSet
+            val esVersion = Regex("OpenGL ES\\s+(\\d+)\\.(\\d+)").find(version)
+            val esMajor = esVersion?.groupValues?.get(1)?.toIntOrNull() ?: 0
+            val esMinor = esVersion?.groupValues?.get(2)?.toIntOrNull() ?: 0
+            val es31 = esMajor > 3 || (esMajor == 3 && esMinor >= 1)
+            val es32 = esMajor > 3 || (esMajor == 3 && esMinor >= 2)
+            val shadingVersion = GLES20.glGetString(GLES20.GL_SHADING_LANGUAGE_VERSION) ?: "неизвестна"
+            val shadingNumber = Regex("(\\d+)\\.(\\d+)").find(shadingVersion)
+            val shadingLevel = shadingNumber?.let {
+                (it.groupValues[1].toIntOrNull() ?: 0) * 100 +
+                    (it.groupValues[2].toIntOrNull() ?: 0) * 10
+            } ?: 0
+            val hasBaseVertex = es32 || hasExtension("GL_OES_draw_elements_base_vertex") ||
+                hasExtension("GL_EXT_draw_elements_base_vertex")
+            val hasIndexedBlend = es32 || hasExtension("GL_OES_draw_buffers_indexed") ||
+                hasExtension("GL_EXT_draw_buffers_indexed")
+            val hasTextureBuffer = es32 || hasExtension("GL_EXT_texture_buffer")
             val maxTexture = IntArray(1)
             GLES20.glGetIntegerv(GLES20.GL_MAX_TEXTURE_SIZE, maxTexture, 0)
             val eglVendor = EGL14.eglQueryString(display, EGL14.EGL_VENDOR) ?: "неизвестен"
@@ -72,9 +90,21 @@ object AndroidGraphicsDiagnostics {
                 appendLine("GL_RENDERER: $renderer")
                 appendLine("Максимальный размер текстуры: ${maxTexture[0]}")
                 appendLine("EGL extensions: ${eglExtensions.split(' ').filter { it.isNotBlank() }.size}")
-                appendLine("GL extensions: ${extensions.split(' ').filter { it.isNotBlank() }.size}")
+                appendLine("GL extensions: ${extensionSet.size}")
+                appendLine("GLSL: $shadingVersion")
                 appendLine()
-                append("Это проверка возможностей GPU, не сам LWJGL/GLFW backend. Minecraft пока не запускается.")
+                appendLine("Предварительная совместимость LTW (не запуск backend):")
+                appendLine("• OpenGL ES 3.0+ и GLSL ES 3.00+: ${if (esMajor >= 3) "OK" else "НЕТ"} / ${if (shadingLevel >= 300) "OK" else "НЕТ"}")
+                appendLine("• Base-vertex drawing: ${if (hasBaseVertex) "доступно" else "нет подтверждённой поддержки"}")
+                appendLine("• Indexed blending: ${if (hasIndexedBlend) "доступно" else "нет подтверждённой поддержки"}")
+                appendLine("• Texture buffer: ${if (hasTextureBuffer) "доступно" else "нет подтверждённой поддержки"}")
+                appendLine("• Buffer storage: ${if (hasExtension("GL_EXT_buffer_storage")) "доступно" else "нет расширения; возможен запасной путь"}")
+                appendLine("• Timer query: ${if (hasExtension("GL_EXT_disjoint_timer_query")) "аппаратный таймер доступен" else "будет нужен запасной/эмулируемый режим"}")
+                appendLine("• ES 3.1+ compute path: ${if (es31) "доступен базовый уровень ES 3.1+" else "недоступен"}")
+                appendLine("• Multi-draw indirect: ${if (hasExtension("GL_EXT_multi_draw_indirect")) "доступно" else "расширение не обнаружено"}")
+                appendLine("• Base instance: ${if (hasExtension("GL_EXT_base_instance")) "доступно" else "расширение не обнаружено"}")
+                appendLine()
+                append("Это предварительная проверка GPU. Она не загружает LTW, не создаёт GLFW-окно и не запускает Minecraft.")
             }
         } catch (error: Exception) {
             "Проверка EGL/OpenGL ES не прошла: ${error.message ?: error.javaClass.simpleName}"
