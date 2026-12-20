@@ -155,9 +155,22 @@ class JvmProbeService : Service() {
         } catch (error: java.io.IOException) {
             val detail = error.message.orEmpty()
             if (detail.contains("error=13") || detail.contains("Permission denied", ignoreCase = true)) {
-                "ОГРАНИЧЕНИЕ • Android запретил execve(bin/java): Permission denied. " +
-                    "Резервный JLI bootstrap отключён: вызов JLI внутри процесса ART может завершить весь процесс Android. " +
-                    "Нужен отдельный нативный helper-процесс; JVM пока не запускалась."
+                // execve from app-private storage is commonly denied on Android.
+                // Keep native JLI inside the dedicated app process so a crash cannot take down UI.
+                val releaseText = runCatching { File(root, "release").readText(Charsets.UTF_8) }
+                    .getOrDefault("")
+                val javaVersion = Regex("""JAVA_VERSION="([^"]+)"""")
+                    .find(releaseText)?.groupValues?.getOrNull(1)
+                    ?: return "ОГРАНИЧЕНИЕ • Android запретил execve(bin/java), а версию Java не удалось прочитать из release metadata."
+                val outputPath = File(cacheDir, "jli-java-version.txt").absolutePath
+                recordProbeEvent("jli_fallback_started", "javaVersion=$javaVersion")
+                val fallback = NativeRuntimeBridge.launchJavaVersion(
+                    root.absolutePath,
+                    javaVersion,
+                    outputPath
+                )
+                recordProbeEvent("jli_fallback_finished", fallback)
+                fallback
             } else {
                 "ОШИБКА • Android не смог запустить bin/java отдельным процессом: " +
                     "${error.javaClass.simpleName}: ${detail.ifBlank { "без подробностей" }}"
