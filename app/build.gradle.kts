@@ -13,11 +13,12 @@ android {
         applicationId = "com.blocklauncher.app"
         minSdk = 26
         targetSdk = 35
-        versionCode = 45
-        versionName = "0.14.16"
+        versionCode = 46
+        versionName = "0.14.17"
         ndk { abiFilters += listOf("arm64-v8a", "armeabi-v7a", "x86_64", "x86") }
         externalNativeBuild {
-            cmake { cppFlags += "-std=c++17" }
+            cmake { cppFlags += "-std=c++17"
+                targets += listOf("blocklauncher", "blocklauncher_jvm_helper") }
         }
     }
 
@@ -29,6 +30,12 @@ android {
         cmake {
             path = file("src/main/cpp/CMakeLists.txt")
             version = "3.22.1"
+        }
+    }
+
+    packaging {
+        jniLibs {
+            useLegacyPackaging = true
         }
     }
 
