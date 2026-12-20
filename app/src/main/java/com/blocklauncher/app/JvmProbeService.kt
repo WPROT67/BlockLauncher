@@ -117,9 +117,10 @@ class JvmProbeService : Service() {
         } catch (error: java.io.IOException) {
             val detail = error.message.orEmpty()
             if (detail.contains("error=13") || detail.contains("Permission denied", ignoreCase = true)) {
-                "ОГРАНИЧЕНИЕ • Android запретил execve bin/java (Permission denied). " +
-                    "Нативный JLI fallback временно отключён для защиты процесса диагностики; " +
-                    "JVM не запускалась."
+                // App-private files may be non-executable under Android SELinux even when
+                // the ELF is valid. Try the Android OpenJDK JLI entry point in this
+                // dedicated app process; a native crash cannot take down the UI process.
+                runNativeJliVersion(root)
             } else {
                 "ОШИБКА • Android не смог запустить bin/java отдельным процессом: " +
                     "${error.javaClass.simpleName}: ${detail.ifBlank { "без подробностей" }}"
@@ -127,6 +128,34 @@ class JvmProbeService : Service() {
         } catch (error: Throwable) {
             "ОШИБКА • Android не смог запустить bin/java отдельным процессом: " +
                 "${error.javaClass.simpleName}: ${error.message ?: "без подробностей"}"
+        } finally {
+            outputFile.delete()
+        }
+    }
+
+    /**
+     * Uses the runtime's exported JLI_Launch entry point when Android blocks execve.
+     * This runs only in :jvm_probe_145, never in the UI process.
+     */
+    private fun runNativeJliVersion(root: File): String {
+        val release = runCatching { File(root, "release").readText(Charsets.UTF_8) }
+            .getOrElse { return "ОГРАНИЧЕНИЕ • execve запрещён Android; не удалось прочитать release metadata: ${it.message}" }
+        val version = Regex("""JAVA_VERSION="([^"]+)"""").find(release)?.groupValues?.get(1)
+            ?: return "ОГРАНИЧЕНИЕ • execve запрещён Android; в release metadata нет JAVA_VERSION."
+        val outputFile = File(cacheDir, "java-jli-version-output.txt")
+        return try {
+            val result = NativeRuntimeBridge.launchJavaVersion(
+                root.absolutePath,
+                version,
+                outputFile.absolutePath
+            )
+            if (result.startsWith("УСПЕХ")) {
+                result
+            } else {
+                "ОШИБКА • execve запрещён Android; резервный JLI bootstrap не прошёл. JVM не подтверждена.\n$result"
+            }
+        } catch (error: Throwable) {
+            "ОШИБКА • execve запрещён Android; JLI bootstrap завершился исключением: ${error.javaClass.simpleName}: ${error.message ?: "без подробностей"}"
         } finally {
             outputFile.delete()
         }
