@@ -15,7 +15,8 @@ import java.io.File
 
 /**
  * Runs Java runtime diagnostics away from the UI process.
- * Java -version is attempted as a child process; JLI is not invoked inside Android ART.
+ * If Android denies execve for the app-private bin/java, the native JLI
+ * fallback is attempted only in this dedicated service process, never in the UI process.
  */
 class JvmProbeService : Service() {
     private lateinit var worker: HandlerThread
@@ -155,9 +156,22 @@ class JvmProbeService : Service() {
             val detail = error.message.orEmpty()
             if (detail.contains("error=13") || detail.contains("Permission denied", ignoreCase = true)) {
                 recordProbeEvent("java_exec_denied", detail)
-                "ОГРАНИЧЕНИЕ • Android запретил запуск bin/java (Permission denied). " +
-                    "JLI fallback отключён, чтобы не аварийно завершать JVM-сервис; " +
-                    "нужен отдельный совместимый Android native bootstrap."
+                val version = readRuntimeJavaVersion(root)
+                if (version == null) {
+                    "ОГРАНИЧЕНИЕ • Android запретил запуск bin/java (Permission denied); " +
+                        "в release metadata не удалось определить версию для нативного JLI fallback."
+                } else {
+                    recordProbeEvent("native_jli_fallback_started", "javaVersion=$version")
+                    val outputPath = File(cacheDir, "jli-java-version-output.txt").absolutePath
+                    val nativeResult = NativeRuntimeBridge.launchJavaVersion(
+                        root.absolutePath,
+                        version,
+                        outputPath
+                    )
+                    recordProbeEvent("native_jli_fallback_finished", nativeResult)
+                    "Android запретил execve(bin/java); выполнена резервная попытка JLI " +
+                        "в отдельном процессе приложения.\n$nativeResult"
+                }
             } else {
                 "ОШИБКА • Android не смог запустить bin/java отдельным процессом: " +
                     "${error.javaClass.simpleName}: ${detail.ifBlank { "без подробностей" }}"
@@ -169,6 +183,16 @@ class JvmProbeService : Service() {
             outputFile.delete()
         }
     }
+
+    private fun readRuntimeJavaVersion(root: File): String? = runCatching {
+        val release = File(root, "release")
+        if (!release.isFile) return@runCatching null
+        Regex("""JAVA_VERSION="([^"]+)"""")
+            .find(release.readText(Charsets.UTF_8))
+            ?.groupValues
+            ?.getOrNull(1)
+            ?.takeIf { it.isNotBlank() }
+    }.getOrNull()
 
     private fun inspectBootstrapFiles(root: File): String {
         val checks = listOf(
