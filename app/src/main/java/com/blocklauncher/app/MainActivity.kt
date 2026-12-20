@@ -512,8 +512,32 @@ private fun BlockLauncherScreen() {
                                                 }
 
                                                 override fun onServiceDisconnected(name: ComponentName?) {
+                                                    runCatching {
+                                                        java.io.File(appContext.filesDir, "jvm_probe_diagnostics.log")
+                                                            .appendText("${System.currentTimeMillis()} pid=${android.os.Process.myPid()} thread=main stage=ui_service_disconnected component=${name?.flattenToShortString()}\\n", Charsets.UTF_8)
+                                                    }
                                                     isolatedProbeResult = "Отдельный процесс диагностики отключился."
                                                     isolatedProbeRunning = false
+                                                }
+
+                                                override fun onBindingDied(name: ComponentName?) {
+                                                    runCatching {
+                                                        java.io.File(appContext.filesDir, "jvm_probe_diagnostics.log")
+                                                            .appendText("${System.currentTimeMillis()} pid=${android.os.Process.myPid()} thread=main stage=ui_binding_died component=${name?.flattenToShortString()}\\n", Charsets.UTF_8)
+                                                    }
+                                                    isolatedProbeResult = "Android сообщил о смерти подключения к JVM-сервису."
+                                                    isolatedProbeRunning = false
+                                                    runCatching { appContext.unbindService(this) }
+                                                }
+
+                                                override fun onNullBinding(name: ComponentName?) {
+                                                    runCatching {
+                                                        java.io.File(appContext.filesDir, "jvm_probe_diagnostics.log")
+                                                            .appendText("${System.currentTimeMillis()} pid=${android.os.Process.myPid()} thread=main stage=ui_null_binding component=${name?.flattenToShortString()}\\n", Charsets.UTF_8)
+                                                    }
+                                                    isolatedProbeResult = "JVM-сервис вернул пустой Binder (onNullBinding)."
+                                                    isolatedProbeRunning = false
+                                                    runCatching { appContext.unbindService(this) }
                                                 }
                                             }
                                             val resolution = runCatching {
@@ -540,6 +564,10 @@ private fun BlockLauncherScreen() {
                                                 )
                                             }
                                             val bound = boundResult.getOrDefault(false)
+                                            runCatching {
+                                                java.io.File(appContext.filesDir, "jvm_probe_diagnostics.log")
+                                                    .appendText("${System.currentTimeMillis()} pid=${android.os.Process.myPid()} thread=main stage=ui_bind_result bound=${bound} exception=${boundResult.exceptionOrNull()?.javaClass?.simpleName}\\n", Charsets.UTF_8)
+                                            }
                                             if (!bound) {
                                                 isolatedProbeRunning = false
                                                 val resolveState = if (resolution == null) {
