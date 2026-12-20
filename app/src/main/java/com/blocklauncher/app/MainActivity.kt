@@ -443,6 +443,14 @@ private fun BlockLauncherScreen() {
                                 graphicsProbeResult?.let {
                                     Text(it, color = if (it.startsWith("Проверка Android")) Color(0xFF9FE0A5) else Color(0xFFFFC078), fontSize = 11.sp)
                                 }
+                                Button(
+                                    onClick = {
+                                        context.startActivity(Intent(context, AndroidGraphicsTestActivity::class.java))
+                                    },
+                                    colors = ButtonDefaults.buttonColors(containerColor = Color(0xFF34463A))
+                                ) {
+                                    Text("Открыть тестовое окно OpenGL ES")
+                                }
                             }
                         }
                         Card(colors = CardDefaults.cardColors(containerColor = Panel), shape = RoundedCornerShape(16.dp)) {
@@ -872,7 +880,7 @@ private fun BlockLauncherScreen() {
                     Text("Настройки", color = if (currentPage == "settings") Color.White else Color(0xFF8DA494))
                 }
             }
-            Text("BlockLauncher 0.14.21 • Android", modifier = Modifier.align(Alignment.CenterHorizontally), color = Color(0xFF718477), fontSize = 10.sp)
+            Text("BlockLauncher 0.14.22 • Android", modifier = Modifier.align(Alignment.CenterHorizontally), color = Color(0xFF718477), fontSize = 10.sp)
         }
     }
 }
