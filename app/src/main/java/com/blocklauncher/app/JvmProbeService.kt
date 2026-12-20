@@ -9,6 +9,8 @@ import android.os.IBinder
 import android.os.Message
 import android.os.Messenger
 import android.os.Process
+import android.system.Os
+import android.system.OsConstants
 import java.io.File
 
 /**
@@ -83,8 +85,43 @@ class JvmProbeService : Service() {
         if (nestedJvm != null && !File(root, "lib/server/libjvm.so").exists()) {
             lines.add("OK • Найдена JVM в нестандартном месте (${nestedJvm.relativeTo(root).path})")
         }
-        lines.addAll(inspectJavaLauncher(File(root, "bin/java")))
+        val launcher = File(root, "bin/java")
+        lines.addAll(inspectJavaLauncher(launcher))
+        lines.addAll(inspectExecutionPolicy(launcher))
         return lines.joinToString("\n")
+    }
+
+    private fun inspectExecutionPolicy(launcher: File): List<String> {
+        if (!launcher.isFile) return listOf("ОГРАНИЧЕНИЕ • Нельзя проверить запуск: bin/java отсутствует.")
+
+        val executableAccess = runCatching {
+            Os.access(launcher.absolutePath, OsConstants.X_OK)
+        }.getOrNull()
+        val mountFlags = runCatching {
+            Os.statvfs(launcher.absolutePath).f_flag
+        }.getOrNull()
+        val noExec = mountFlags?.let {
+            (it and OsConstants.ST_NOEXEC.toLong()) != 0L
+        }
+
+        return when {
+            noExec == true -> listOf(
+                "ОГРАНИЧЕНИЕ • Файловая система Runtime смонтирована с noexec; " +
+                    "Android не разрешит запуск bin/java как отдельного процесса."
+            )
+            executableAccess == false -> listOf(
+                "ОГРАНИЧЕНИЕ • Android Os.access(X_OK) запрещает запуск bin/java, " +
+                    "хотя ELF-файл может быть корректным."
+            )
+            noExec == false && executableAccess == true -> listOf(
+                "ИНФО • Проверка X_OK пройдена и флаг noexec не установлен. " +
+                    "Это не гарантирует разрешение execve: ограничения SELinux/Android ещё возможны."
+            )
+            else -> listOf(
+                "ИНФО • Не удалось достоверно определить политику исполнения bin/java; " +
+                    "JVM не запускалась."
+            )
+        }
     }
 
     private fun inspectJavaLauncher(launcher: File): List<String> {
