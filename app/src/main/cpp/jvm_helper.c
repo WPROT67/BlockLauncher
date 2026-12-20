@@ -45,12 +45,11 @@ static int load_runtime_library(
 }
 
 static void build_dot_version(const char *full, char *out, size_t capacity) {
-    const char *end = NULL;
-    if (strncmp(full, "1.", 2) == 0) {
-        end = strchr(full + 2, '.');
-    } else {
-        end = strpbrk(full, ".-+");
-    }
+    const char *first_dot = strchr(full, '.');
+    const char *end = first_dot != NULL
+        ? strchr(first_dot + 1, '.')
+        : strpbrk(full, "-+");
+    if (end == NULL) end = strpbrk(full, "-+");
     size_t length = end != NULL ? (size_t)(end - full) : strlen(full);
     if (length >= capacity) length = capacity - 1;
     memcpy(out, full, length);
