@@ -491,7 +491,6 @@ private fun BlockLauncherScreen() {
                                                     ?: "Отдельный процесс не вернул результат."
                                                 isolatedProbeRunning = false
                                                 runCatching { appContext.unbindService(connection) }
-                                                runCatching { appContext.stopService(serviceIntent) }
                                                 true
                                             })
                                             connection = object : ServiceConnection {
@@ -530,18 +529,15 @@ private fun BlockLauncherScreen() {
                                                     "сервис не найден PackageManager: ${error.javaClass.simpleName}: ${error.message}"
                                                 }
                                             )
-                                            // Start explicitly before binding: some Android builds fail to create a fresh secondary process from BIND_AUTO_CREATE alone.
-                                            val startResult = runCatching { appContext.startService(serviceIntent) }
-                                            val boundResult = if (startResult.isSuccess && startResult.getOrNull() != null) {
-                                                runCatching {
-                                                    appContext.bindService(
-                                                        serviceIntent,
-                                                        connection,
-                                                        Context.BIND_AUTO_CREATE
-                                                    )
-                                                }
-                                            } else {
-                                                Result.success(false)
+                                            // BIND_AUTO_CREATE creates the secondary-process service on demand.
+                                            // Do not call startService first: Android may reject that start even
+                                            // while a direct bind from the foreground activity is permitted.
+                                            val boundResult = runCatching {
+                                                appContext.bindService(
+                                                    serviceIntent,
+                                                    connection,
+                                                    Context.BIND_AUTO_CREATE
+                                                )
                                             }
                                             val bound = boundResult.getOrDefault(false)
                                             if (!bound) {
@@ -554,10 +550,8 @@ private fun BlockLauncherScreen() {
                                                 val bindError = boundResult.exceptionOrNull()?.let {
                                                     " Ошибка bindService: ${it.javaClass.simpleName}: ${it.message}"
                                                 }.orEmpty()
-                                                val startError = startResult.exceptionOrNull()?.let { " Ошибка startService: ${it.javaClass.simpleName}: ${it.message}" } ?: if (startResult.getOrNull() == null) " startService вернул null." else ""
                                                 val failureDetails = collectJvmProbeFailureDetails(appContext)
-                                                isolatedProbeResult = "Не удалось подключить JVM-сервис: $serviceState; $resolveState; startService=${startResult.getOrNull()}.$startError bindService=${boundResult.getOrNull()}.$bindError\n\n$failureDetails"
-                                                runCatching { appContext.stopService(serviceIntent) }
+                                                isolatedProbeResult = "Не удалось подключить JVM-сервис: $serviceState; $resolveState; bindService=${boundResult.getOrNull()}.$bindError\n\n$failureDetails"
                                             }
                                         },
                                         enabled = !isolatedProbeRunning && runtimeDiagnostic?.installed == true,
