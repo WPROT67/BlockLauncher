@@ -61,8 +61,8 @@ class JvmProbeService : Service() {
 
     /**
      * Tries the Android OpenJDK launcher as a child OS process first.
-     * If Android denies execve, runNativeJliVersion uses the exported JLI entry point
-     * in this dedicated service process. A service-process crash cannot take down UI.
+     * If Android denies execve, report the platform restriction without calling JLI
+     * inside an ART-hosted process. This avoids destabilizing the diagnostic service.
      */
     private fun runJavaVersion(root: File): String {
         val launcher = File(root, "bin/java")
@@ -117,10 +117,12 @@ class JvmProbeService : Service() {
         } catch (error: java.io.IOException) {
             val detail = error.message.orEmpty()
             if (detail.contains("error=13") || detail.contains("Permission denied", ignoreCase = true)) {
-                // App-private files may be non-executable under Android SELinux even when
-                // the ELF is valid. Try the Android OpenJDK JLI entry point in this
-                // dedicated app process; a native crash cannot take down the UI process.
-                runNativeJliVersion(root)
+                // Do not call JLI_Launch inside an ART-hosted Android service process:
+                // the native launcher may terminate or destabilize that process.
+                // Keep diagnostics alive and report the platform exec restriction instead.
+                "ОГРАНИЧЕНИЕ • Android запретил execve bin/java (Permission denied). " +
+                    "Нативный JLI запуск отключён до появления отдельного безопасного native bootstrap; " +
+                    "JVM не запускалась."
             } else {
                 "ОШИБКА • Android не смог запустить bin/java отдельным процессом: " +
                     "${error.javaClass.simpleName}: ${detail.ifBlank { "без подробностей" }}"
@@ -134,8 +136,8 @@ class JvmProbeService : Service() {
     }
 
     /**
-     * Uses the runtime's exported JLI_Launch entry point when Android blocks execve.
-     * This runs only in :jvm_probe_145, never in the UI process.
+     * Native JLI invocation is intentionally not performed in an ART-hosted process.
+     * Loading JVM libraries is a diagnostic only; it is not a safe JVM bootstrap.
      */
     private fun runNativeJliVersion(root: File): String {
         val release = runCatching { File(root, "release").readText(Charsets.UTF_8) }
