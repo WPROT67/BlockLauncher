@@ -591,7 +591,7 @@ private fun BlockLauncherScreen() {
                                         Text(it, color = if (it.contains("УСПЕХ")) Color(0xFF9FE0A5) else Color(0xFFFFC078), fontSize = 11.sp)
                                     }
                                     Text(
-                                        "Сервис пробует bin/java -version как дочерний процесс. Если Android запрещает execve, резервно вызывает JLI только в отдельном процессе приложения; сбой этого процесса не должен закрыть интерфейс.",
+                                        "Сервис пробует bin/java -version как дочерний процесс. Если Android запрещает execve, сообщает об ограничении и не вызывает JLI внутри ART, чтобы не аварийно завершать процесс.",
                                         color = Color(0xFFB7C9BA), fontSize = 11.sp
                                     )
                                 }
