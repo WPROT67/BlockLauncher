@@ -12,10 +12,11 @@ find_library(android_log log)
 find_library(android_dl dl)
 find_library(android_egl EGL)
 find_library(android_gles GLESv3)
+find_library(android_native android)
 
 target_compile_features(blocklauncher PRIVATE cxx_std_17)
 target_compile_options(blocklauncher PRIVATE -Wall -Wextra -Werror)
-target_link_libraries(blocklauncher ${android_log} ${android_dl} ${android} ${android_egl} ${android_gles})
+target_link_libraries(blocklauncher ${android_log} ${android_dl} ${android_native} ${android_egl} ${android_gles})
 
 # Standalone PIE executable; package it under jniLibs so PackageManager extracts it
 # into nativeLibraryDir where Android can execute packaged native programs.
