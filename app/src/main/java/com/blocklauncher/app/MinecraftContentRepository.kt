@@ -81,15 +81,21 @@ object MinecraftContentRepository {
         }
 
         val all = downloads.map { it to librariesRoot } + assets.map { it to assetsRoot }
-        val total = all.sumOf { it.first.size.coerceAtLeast(0L) }
+        val total = all.sumOf { it.first.size.coerceAtLeast(0L) }.coerceAtLeast(1L)
         var completed = 0L
         var librariesDone = 0
         var assetsDone = 0
+        withContext(Dispatchers.Main) { onProgress(0L, total) }
         for ((file, base) in all) {
             val destination = safeFile(base, file.path)
-            val existed = destination.isFile && sha1(destination).equals(file.sha1, true)
+            val existed = destination.isFile && sha1(destination).equals(file.sha1, true) &&
+                (file.size <= 0L || destination.length() == file.size)
             if (!existed) {
-                downloadVerified(file.url, destination, file.sha1, file.size)
+                downloadVerified(file.url, destination, file.sha1, file.size) { received ->
+                    withContext(Dispatchers.Main) {
+                        onProgress((completed + received).coerceAtMost(total), total)
+                    }
+                }
                 if (base == librariesRoot) librariesDone++ else assetsDone++
             }
             completed += file.size.coerceAtLeast(if (destination.exists()) destination.length() else 0L)
@@ -128,7 +134,13 @@ object MinecraftContentRepository {
         return result
     }
 
-    private fun downloadVerified(address: String, destination: File, expectedSha1: String, expectedSize: Long) {
+    private suspend fun downloadVerified(
+        address: String,
+        destination: File,
+        expectedSha1: String,
+        expectedSize: Long,
+        onBytes: suspend (Long) -> Unit = {}
+    ) {
         if (destination.isFile && sha1(destination).equals(expectedSha1, true) &&
             (expectedSize <= 0L || destination.length() == expectedSize)) return
         val url = URL(address)
@@ -154,6 +166,7 @@ object MinecraftContentRepository {
                         output.write(buffer, 0, count)
                         digest.update(buffer, 0, count)
                         bytes += count
+                        onBytes(bytes)
                     }
                 }
             }
