@@ -5,6 +5,7 @@
 #include <EGL/eglext.h>
 #include <GLES3/gl3.h>
 #include <mutex>
+#include <cstdio>
 #include <string>
 
 namespace {
