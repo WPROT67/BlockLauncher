@@ -46,6 +46,7 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.livedata.observeAsState
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateListOf
@@ -759,58 +760,54 @@ private fun BlockLauncherScreen() {
                                 ) { Text("Управление версиями") }
                             }
                         }
+                        val setupWorkInfos by androidx.work.WorkManager.getInstance(context)
+                            .getWorkInfosForUniqueWorkLiveData(MinecraftSetupWorker.UNIQUE_WORK)
+                            .observeAsState(initial = emptyList())
+                        val activeSetup = setupWorkInfos.firstOrNull {
+                            it.state == androidx.work.WorkInfo.State.RUNNING ||
+                                it.state == androidx.work.WorkInfo.State.ENQUEUED
+                        }
+                        val latestSetup = setupWorkInfos.firstOrNull()
+                        val setupPercent = activeSetup?.progress?.getInt(MinecraftSetupWorker.KEY_PROGRESS, 0) ?: 0
+                        val setupStage = activeSetup?.progress?.getString(MinecraftSetupWorker.KEY_STAGE) ?: "Загрузка в фоне"
                         Button(
                             onClick = {
-                                scope.launch {
-                                    fullSetupRunning = true
-                                    fullSetupProgress = 0f
-                                    catalogError = null
-                                    launchReadinessText = null
-                                    try {
-                                        val catalog = withContext(Dispatchers.IO) { MinecraftRepository.fetchVersions() }
-                                        val selected = catalog.firstOrNull { it.id == selectedVersion }
-                                            ?: error("Версия $selectedVersion не найдена в официальном каталоге Mojang.")
-                                        val client = withContext(Dispatchers.IO) {
-                                            MinecraftRepository.fetchClientDownload(selected)
-                                        }
-                                        val clientFile = MinecraftRepository.downloadClient(context, selected, client) { received, total ->
-                                            fullSetupProgress = if (total > 0L) 0.25f * received.toFloat() / total else 0.25f
-                                        }
-                                        statusMessage = "Клиент ${clientFile.name} загружен. Теперь загружаю библиотеки и ресурсы..."
-                                        val content = MinecraftContentRepository.downloadLibrariesAndAssets(context, selected) { received, total ->
-                                            fullSetupProgress = 0.25f + if (total > 0L) 0.75f * received.toFloat() / total else 0.75f
-                                        }
-                                        val readiness = withContext(Dispatchers.IO) {
-                                            MinecraftLaunchPlanner.inspect(context, selected, ramGb.toInt())
-                                        }
-                                        launchReadinessText = readiness.summary()
-                                        fullSetupProgress = 1f
-                                        statusMessage = "Загрузка завершена: ${clientFile.name}; библиотек добавлено ${content.librariesDownloaded}, ресурсов ${content.assetsDownloaded}. Графический backend всё ещё отдельный этап."
-                                    } catch (error: Exception) {
-                                        catalogError = error.message ?: error.javaClass.simpleName
-                                        statusMessage = "Не удалось завершить подготовку Minecraft."
-                                    } finally {
-                                        fullSetupRunning = false
-                                    }
+                                if (Build.VERSION.SDK_INT >= 33 &&
+                                    context.checkSelfPermission(android.Manifest.permission.POST_NOTIFICATIONS) != android.content.pm.PackageManager.PERMISSION_GRANTED
+                                ) {
+                                    (context as? ComponentActivity)?.requestPermissions(
+                                        arrayOf(android.Manifest.permission.POST_NOTIFICATIONS), 4218
+                                    )
                                 }
+                                val request = androidx.work.OneTimeWorkRequestBuilder<MinecraftSetupWorker>()
+                                    .setInputData(androidx.work.workDataOf(MinecraftSetupWorker.KEY_VERSION to selectedVersion))
+                                    .build()
+                                androidx.work.WorkManager.getInstance(context).enqueueUniqueWork(
+                                    MinecraftSetupWorker.UNIQUE_WORK,
+                                    androidx.work.ExistingWorkPolicy.KEEP,
+                                    request
+                                )
+                                statusMessage = "Загрузка Minecraft $selectedVersion запущена в фоне."
                             },
-                            enabled = !fullSetupRunning && !downloading && !contentDownloading,
+                            enabled = activeSetup == null,
                             modifier = Modifier.fillMaxWidth(),
                             shape = RoundedCornerShape(16.dp),
                             colors = ButtonDefaults.buttonColors(containerColor = Accent)
                         ) {
-                            Text(if (fullSetupRunning) "СКАЧИВАЮ ФАЙЛЫ ИГРЫ..." else "СКАЧАТЬ ВСЁ ДЛЯ MINECRAFT")
+                            Text(if (activeSetup != null) "ЗАГРУЗКА В ФОНЕ..." else "ЗАГРУЗИТЬ ВСЁ В ФОНЕ")
                         }
-                        if (fullSetupRunning) {
+                        if (activeSetup != null) {
                             androidx.compose.material3.LinearProgressIndicator(
-                                progress = { fullSetupProgress },
+                                progress = { setupPercent / 100f },
                                 modifier = Modifier.fillMaxWidth(),
                                 color = Accent
                             )
-                            Text("${(fullSetupProgress * 100).toInt()}%", color = Color(0xFFB7C9BA))
-                        }
-                        catalogError?.let { errorText ->
-                            Text("Ошибка загрузки: $errorText", color = Color(0xFFFF9A8B), fontSize = 12.sp)
+                            Text("$setupPercent% • $setupStage", color = Color(0xFFB7C9BA))
+                            Text("Можно свернуть BlockLauncher — загрузка продолжится.", color = Color(0xFF9FE0A5), fontSize = 12.sp)
+                        } else if (latestSetup?.state == androidx.work.WorkInfo.State.SUCCEEDED) {
+                            Text("Загрузка завершена. Все файлы Minecraft скачаны.", color = Color(0xFF9FE0A5))
+                        } else if (latestSetup?.state == androidx.work.WorkInfo.State.FAILED) {
+                            Text("Ошибка загрузки: ${latestSetup.outputData.getString(MinecraftSetupWorker.KEY_ERROR) ?: "неизвестная ошибка"}", color = Color(0xFFFF9A8B), fontSize = 12.sp)
                         }
                         Button(
                             onClick = {
