@@ -451,6 +451,14 @@ private fun BlockLauncherScreen() {
                                 ) {
                                     Text("Открыть тестовое окно OpenGL ES")
                                 }
+                                Button(
+                                    onClick = {
+                                        context.startActivity(Intent(context, NativeEglTestActivity::class.java))
+                                    },
+                                    colors = ButtonDefaults.buttonColors(containerColor = Color(0xFF34463A))
+                                ) {
+                                    Text("Проверить нативный EGL-мост")
+                                }
                             }
                         }
                         Card(colors = CardDefaults.cardColors(containerColor = Panel), shape = RoundedCornerShape(16.dp)) {
